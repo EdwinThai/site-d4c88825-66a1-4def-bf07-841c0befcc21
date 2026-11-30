@@ -286,6 +286,84 @@
         });
       }
     });
+    wireSpecialDays();
+  }
+
+  /**
+   * Avvikande öppettider (2026-11-30, config/specialDays.ts): the salon's own days ("Julafton 10:00–14:00", a Friday
+   * closed) under the opening hours. A day that has been goes, at most six are shown, and on such a day today's row in
+   * the week says today's hours. The block comes with the published page and from site-data (syncSpecialDom).
+   */
+  function localIso(d) {
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+  function syncSpecialDom(days) {
+    Array.prototype.forEach.call(document.querySelectorAll(".hours-special"), function (b) { b.parentNode.removeChild(b); });
+    if (!days || !days.length) return;
+    Array.prototype.forEach.call(document.querySelectorAll(".hours-list"), function (list) {
+      if (list.classList.contains("hours-placeholder")) return;
+      var block = document.createElement("div");
+      block.className = "hours-special";
+      var title = document.createElement("p");
+      title.className = "hs-title";
+      title.textContent = "Avvikande öppettider";
+      var ul = document.createElement("ul");
+      ul.className = "hs-list";
+      days.forEach(function (d) {
+        var li = document.createElement("li");
+        li.setAttribute("data-date", d.date);
+        if (d.hours) { li.setAttribute("data-open", d.hours.open); li.setAttribute("data-close", d.hours.close); }
+        var day = document.createElement("span");
+        day.className = "hs-day";
+        day.textContent = d.label || d.date;
+        var time = document.createElement("span");
+        time.className = "hs-time";
+        time.textContent = d.hours ? d.hours.open + "–" + d.hours.close : "Stängt";
+        li.appendChild(day);
+        li.appendChild(time);
+        ul.appendChild(li);
+      });
+      block.appendChild(title);
+      block.appendChild(ul);
+      list.parentNode.insertBefore(block, list.nextSibling);
+    });
+  }
+  /** Lined up with the week above it, however the page places that (centred in a card, to the right, full width). */
+  function alignSpecial(block) {
+    var list = block.previousElementSibling;
+    if (!list || !list.classList.contains("hours-list") || !window.getComputedStyle) return;
+    var cs = getComputedStyle(list), l = parseFloat(cs.marginLeft) || 0, r = parseFloat(cs.marginRight) || 0;
+    block.style.maxWidth = cs.maxWidth;
+    // "auto" margins come back as numbers: equal on both sides is centred, only on the left is to the right
+    block.style.marginLeft = l > 0.5 && Math.abs(l - r) < 1 ? "auto" : l > 0.5 && r < 0.5 ? "auto" : "";
+    block.style.marginRight = l > 0.5 && Math.abs(l - r) < 1 ? "auto" : "";
+  }
+  function wireSpecialDays() {
+    var today = localIso(new Date()), todays = null;
+    Array.prototype.forEach.call(document.querySelectorAll(".hours-special"), function (block) {
+      alignSpecial(block);
+      var shown = 0;
+      Array.prototype.forEach.call(block.querySelectorAll("li[data-date]"), function (li) {
+        var date = li.getAttribute("data-date");
+        if (date < today) { li.parentNode.removeChild(li); return; }
+        li.hidden = ++shown > 6;
+        if (date === today) {
+          li.classList.add("is-today");
+          todays = { open: li.getAttribute("data-open"), close: li.getAttribute("data-close") };
+        }
+      });
+      if (!shown) block.hidden = true;
+    });
+    if (!todays) return;
+    // today's row in the week shows today's real hours
+    Array.prototype.forEach.call(document.querySelectorAll(".hours-list li.is-today .hd-time"), function (t) {
+      var li = t.parentNode;
+      if (li.classList.contains("is-special")) return;
+      li.classList.add("is-special");
+      var parts = t.querySelectorAll("span");
+      if (todays.open && parts.length === 2) { parts[0].textContent = todays.open; parts[1].textContent = todays.close; }
+      else t.textContent = todays.open ? todays.open + "–" + todays.close : "Stängt";
+    });
   }
 
   /**
@@ -3169,6 +3247,7 @@
   }
   function applySiteData(data) {
     try { if (data.hours) syncHoursDom(data.hours); } catch (e) {}
+    try { if (data.specialDays) syncSpecialDom(data.specialDays); } catch (e) {}
     try { if (data.services && data.services.length) syncPricesDom(data.services, !!data.servicesOrdered, data.groups || null); } catch (e) {}
     try { if (data.team) syncTeamDom(data.team); } catch (e) {}
   }

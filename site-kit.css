@@ -941,6 +941,19 @@ body .menu-groups.pm-enhanced {
 .hours-list li { border-bottom-color: color-mix(in srgb, var(--ink, #222) 10%, transparent); }
 .hours-list li:last-child { border-bottom-color: var(--hours-line); }
 .hours-list li.is-today .hd-day, .hours-list li.is-today .hd-time { color: var(--accent-text, var(--accent, inherit)); }
+/* Avvikande öppettider (2026-11-30, config/specialDays.ts): a short list under the week, as wide as the week */
+.hours-special { margin: 1.1rem 0 0; max-width: 420px; width: 100%; }
+.hours-special .hs-title { margin: 0 0 0.35rem; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase; color: var(--ink-faint, #888); }
+.hours-special .hs-list { list-style: none; margin: 0; padding: 0; }
+.hours-special .hs-list li { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: 0.35rem 0.1rem; font-size: 0.95rem; }
+.hours-special .hs-list li[hidden] { display: none; }
+.hours-special .hs-day { color: var(--ink-faint, #888); }
+.hours-special .hs-time { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hours-special .hs-list li.is-today .hs-day, .hours-special .hs-list li.is-today .hs-time { color: var(--accent-text, var(--accent, inherit)); }
+.vs .hours-list.vs-hours + .hours-special, .vs .hours-list.vs-hours-big + .hours-special { max-width: 560px; }
+.vs .hours-list.vs-hours-strip + .hours-special { max-width: 560px; margin: 20px auto 0; text-align: left; }
+.vs-card .hours-special { margin: 16px auto 0; text-align: left; }
+.visit-band .hours-special { max-width: none; margin-top: 0.6rem; }
 .hd-today { margin-left: 0.6rem; font-size: 0.66rem; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; color: var(--accent-text, var(--accent, inherit)); }
 .visit-band { --visit-line: color-mix(in srgb, var(--accent, #999) 32%, transparent); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-block: 1px solid var(--visit-line); }
 .visit-col { padding: 2.25rem clamp(1.25rem, 3vw, 2.5rem); display: grid; align-content: start; justify-items: start; gap: 0.9rem; min-width: 0; }
