@@ -235,6 +235,27 @@
       // soft tint behind the chosen category) or "list" (2C, the default).
       root.classList.add(layout === "tabs" ? "pm-tabs" : layout === "tint" ? "pm-tint" : "pm-plain");
 
+      // Many headings (2026-11-07: the last AIOS run had more categories than fit, and the outermost headings ended up
+      // off screen or cut). When the row doesn't fit on one line it wraps onto more lines instead, so every heading shows
+      // in full on every screen. Measured, not counted: it depends on the font, the words and the screen width.
+      function fitMenu() {
+        root.classList.remove("pm-wrap");
+        var vw = document.documentElement.clientWidth;
+        var cut = menu.scrollWidth > menu.clientWidth + 1 || tabs.some(function (t) {
+          var r = t.getBoundingClientRect(), bb = t.firstChild;
+          return r.width > 0 && (r.left < -0.5 || r.right > vw + 0.5 || bb.scrollWidth > bb.clientWidth + 1);
+        });
+        if (cut) root.classList.add("pm-wrap");
+      }
+      fitMenu();
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitMenu);
+      var lastW = root.clientWidth;
+      if (window.ResizeObserver) {
+        new ResizeObserver(function () { if (root.clientWidth !== lastW) { lastW = root.clientWidth; fitMenu(); } }).observe(root);
+      } else {
+        window.addEventListener("resize", fitMenu);
+      }
+
       function select(tab, focus) {
         tabs.forEach(function (t) {
           var on = t === tab;
@@ -930,8 +951,10 @@
       if (e.key === "Escape" && backdrop.classList.contains("is-open")) close();
     });
     if (confirmBtn) {
+      // This flow only ever pretends, whatever the page says.
+      markModalAsDemo(backdrop, confirmBtn);
       confirmBtn.addEventListener("click", function () {
-        if (successLine) successLine.textContent = "Bokat: " + selectedLabel;
+        if (successLine) successLine.textContent = demoDoneLine();
         backdrop.classList.add("is-done");
       });
     }
@@ -1217,6 +1240,90 @@
     };
   }
 
+  // A demo must never read like a real booking (2026-11-07): a real customer on a demo site saw "Din tid är bokad"
+  // though nothing was saved anywhere, and the salon never heard of it.
+  var DEMO_NOTE = "Exempel: det här är en demo av hemsidan. Ingen tid bokas och inget skickas.";
+  var DEMO_CONFIRM_LABEL = "Visa exempel på bekräftelse";
+  function salonPhone() {
+    var tel = document.querySelector('a[href^="tel:"]');
+    return tel ? (tel.textContent || "").trim() : "";
+  }
+  function demoContactLine() {
+    var number = salonPhone();
+    return number ? "Vill du boka? Ring salongen på " + number + "." : "Vill du boka? Kontakta salongen direkt.";
+  }
+
+  // The booking system being slow or down must show up as exactly that (2026-11-07). A failed or hanging request used
+  // to look like "Inga lediga tider" (or a calendar that offered every time), or load for ever, and the customer left
+  // without ringing the salon.
+  var API_TIMEOUT_MS = 7000;
+  var QUICK_TIMEOUT_MS = 3000; // "first free week" only decides which week to open on, so it never holds the calendar back long
+  var BOOKING_TIMEOUT_MS = 20000;
+  function bookingDownText() {
+    var number = salonPhone();
+    return "Bokningen fungerar inte just nu. " + (number ? "Ring salongen på " + number + " så hjälper de dig." : "Kontakta salongen direkt så hjälper de dig.");
+  }
+  // After a booking request that got no answer the booking may still have gone through: a second try would then look
+  // like "taken by someone else", so the customer is told to check before trying again.
+  function bookingUnconfirmedText() {
+    var number = salonPhone();
+    return "Vi kunde inte bekräfta bokningen. Den kan ändå ha gått igenom, så titta efter ett bekräftelsemejl innan du försöker igen" + (number ? " eller ring salongen på " + number + "." : ".");
+  }
+  // fetch that gives up after `ms`. An answer of any kind resolves; callers decide what a bad status means.
+  function apiFetch(url, options, ms) {
+    return new Promise(function (resolve, reject) {
+      var finished = false;
+      var ctl = window.AbortController ? new AbortController() : null;
+      var timer = setTimeout(function () {
+        if (finished) return;
+        finished = true;
+        if (ctl) { try { ctl.abort(); } catch (e) {} }
+        reject(new Error("timeout"));
+      }, ms || API_TIMEOUT_MS);
+      var opts = {};
+      Object.keys(options || {}).forEach(function (k) { opts[k] = options[k]; });
+      if (ctl) opts.signal = ctl.signal;
+      fetch(url, opts).then(
+        function (r) { if (finished) return; finished = true; clearTimeout(timer); resolve(r); },
+        function (e) { if (finished) return; finished = true; clearTimeout(timer); reject(e); }
+      );
+    });
+  }
+  // A read: anything but a good answer is a failure, never an empty list.
+  function apiJson(url, ms) {
+    return apiFetch(url, undefined, ms).then(function (r) {
+      if (!r.ok) throw new Error("http " + r.status);
+      return r.json();
+    });
+  }
+  function downNote(retry) {
+    var box = document.createElement("div");
+    box.className = "bf-down";
+    box.setAttribute("role", "alert");
+    var text = document.createElement("p");
+    text.textContent = bookingDownText();
+    box.appendChild(text);
+    var again = document.createElement("button");
+    again.type = "button";
+    again.className = "chip-link-btn";
+    again.textContent = "Försök igen";
+    again.addEventListener("click", retry);
+    box.appendChild(again);
+    return box;
+  }
+  function demoDoneLine() {
+    return "Ingen tid har bokats: det här var ett exempel. " + demoContactLine();
+  }
+  // The older #bdBackdrop modal: its check mark and "Vi ser fram emot ditt besök" are in the page's own HTML.
+  function markModalAsDemo(backdrop, confirmBtn) {
+    var note = document.createElement("p");
+    note.className = "bf-demo-note";
+    note.textContent = DEMO_NOTE;
+    if (confirmBtn.parentNode) confirmBtn.parentNode.insertBefore(note, confirmBtn);
+    confirmBtn.textContent = DEMO_CONFIRM_LABEL;
+    backdrop.querySelectorAll(".bd-success .check, .bd-success .fine").forEach(function (n) { n.hidden = true; n.style.display = "none"; });
+  }
+
   function createConfirmModal(apiBase, companyId, isLive) {
     var backdrop = document.getElementById("bdBackdrop");
     if (!backdrop) return null;
@@ -1227,6 +1334,8 @@
     var confirmBtn = document.getElementById("bdConfirm");
     var successLine = document.getElementById("bdSuccessLine");
     var pending = null; // { label, dateStr, timeLabel, staffId, serviceIds, serviceLabel, durationMinutes, btn, onDone }
+    var confirmLabel = isLive ? "Bekräfta bokning" : DEMO_CONFIRM_LABEL;
+    if (!isLive && confirmBtn) markModalAsDemo(backdrop, confirmBtn);
 
     // Sites built before first/last name were split only have one "Namn"
     // field (#bdName): relabel it Förnamn and add Efternamn right after it.
@@ -1287,7 +1396,7 @@
       if (lastNameInput) lastNameInput.value = "";
       if (phone) phone.reset();
       showFormError("");
-      if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = "Bekräfta bokning"; }
+      if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = confirmLabel; }
       backdrop.classList.add("is-open");
     }
     function close() { backdrop.classList.remove("is-open"); }
@@ -1311,13 +1420,13 @@
           setTimeout(function () {
             markDemoBooked(pending.dateStr, pending.timeLabel, pending.staffId, pending.durationMinutes);
             backdrop.classList.add("is-done");
-            if (successLine) successLine.textContent = "Bokat: " + pending.label;
+            if (successLine) successLine.textContent = demoDoneLine();
             if (pending.btn) pending.btn.disabled = true;
             if (pending.onDone) pending.onDone(true);
           }, 500);
           return;
         }
-        fetch(apiBase + "/bookings/" + companyId, {
+        apiFetch(apiBase + "/bookings/" + companyId, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -1330,9 +1439,15 @@
             customerName: (nameInput ? nameInput.value.trim() : "") + " " + (lastNameInput ? lastNameInput.value.trim() : ""),
             customerPhone: phone ? phone.value() : "",
           }),
-        })
+        }, BOOKING_TIMEOUT_MS)
           .then(function (r) { return r.json().then(function (body) { return { ok: r.ok, status: r.status, body: body }; }); })
           .then(function (res) {
+            if (res.status >= 500) {
+              confirmBtn.disabled = false;
+              confirmBtn.textContent = confirmLabel;
+              showFormError(bookingUnconfirmedText());
+              return;
+            }
             if (res.status === 400) {
               confirmBtn.disabled = false;
               confirmBtn.textContent = "Bekräfta bokning";
@@ -1349,10 +1464,9 @@
             if (pending.onDone) pending.onDone(res.ok);
           })
           .catch(function () {
-            backdrop.classList.remove("is-open");
             confirmBtn.disabled = false;
-            confirmBtn.textContent = "Bekräfta bokning";
-            if (successLine) successLine.textContent = "Kunde inte nå bokningssystemet just nu.";
+            confirmBtn.textContent = confirmLabel;
+            showFormError(bookingUnconfirmedText());
           });
       });
     }
@@ -1552,9 +1666,10 @@
       link.textContent = "Visa nästa lediga tid";
       link.addEventListener("click", function () {
         var staffParam = selectedStaffId ? "&staffId=" + selectedStaffId : "";
-        fetch(apiBase + "/bookings/" + companyId + "/next-available?durationMinutes=" + selectedDurationMinutes() + "&from=" + fromDateStr + staffParam)
-          .then(function (r) { return r.ok ? r.json() : null; })
+        apiJson(apiBase + "/bookings/" + companyId + "/next-available?durationMinutes=" + selectedDurationMinutes() + "&from=" + fromDateStr + staffParam)
+          .catch(function () { return "down"; })
           .then(function (next) {
+            if (next === "down") { nextAvailEl.textContent = bookingDownText(); return; }
             if (!next) { nextAvailEl.textContent = "Ingen ledig tid hittades den närmaste tiden."; return; }
             var target = new Date(next.date + "T00:00:00");
             var monday = startOfWeek(0);
@@ -1575,6 +1690,8 @@
         days.push(d);
       }
       if (nextAvailEl) nextAvailEl.style.display = "none";
+      var staleDown = grid.parentNode.querySelector(".bf-down");
+      if (staleDown) staleDown.parentNode.removeChild(staleDown);
       grid.classList.add("is-loading");
 
       if (staffSelect && selectedStaffId) {
@@ -1582,12 +1699,12 @@
         Promise.all(
           days.map(function (d) {
             var dateStr = isoDate(d);
-            return fetch(apiBase + "/bookings/" + companyId + "/availability?staffId=" + selectedStaffId + "&date=" + dateStr + "&durationMinutes=" + duration)
-              .then(function (r) { return r.json(); })
+            return apiJson(apiBase + "/bookings/" + companyId + "/availability?staffId=" + selectedStaffId + "&date=" + dateStr + "&durationMinutes=" + duration)
               .then(function (res) { return { dateStr: dateStr, slots: res.slots || [], closed: !!res.closed }; })
-              .catch(function () { return { dateStr: dateStr, slots: [] }; });
+              .catch(function () { return { dateStr: dateStr, slots: [], failed: true }; });
           })
         ).then(function (results) {
+          if (results.some(function (r) { return r.failed; }) && !results.some(function (r) { return r.slots.length > 0; })) { showCalendarDown(); return; }
           var perDay = {};
           var closedDays = {};
           results.forEach(function (r) { perDay[r.dateStr] = r.slots; if (r.closed) closedDays[r.dateStr] = true; });
@@ -1599,15 +1716,22 @@
       }
 
       // Legacy mode — unchanged from before multi-staff/services existed.
-      fetch(apiBase + "/bookings/" + companyId + "?from=" + isoDate(days[0]) + "&to=" + isoDate(days[6]))
-        .then(function (r) { return r.json(); })
+      apiJson(apiBase + "/bookings/" + companyId + "?from=" + isoDate(days[0]) + "&to=" + isoDate(days[6]))
         .then(function (existing) {
           var taken = {};
           (existing || []).forEach(function (b) { taken[b.booking_date + "|" + b.time_label] = true; });
           renderGridLegacy(days, taken);
         })
-        .catch(function () { renderGridLegacy(days, {}); })
+        // Not "every time is free": the customer would pick one and only then find the booking system is down.
+        .catch(showCalendarDown)
         .then(function () { grid.classList.remove("is-loading"); });
+    }
+    function showCalendarDown() {
+      grid.classList.remove("is-loading");
+      grid.innerHTML = "";
+      var old = grid.parentNode.querySelector(".bf-down");
+      if (old) old.parentNode.removeChild(old);
+      grid.parentNode.insertBefore(downNote(render), grid.nextSibling);
     }
 
     navBtns.forEach(function (btn) {
@@ -1861,7 +1985,8 @@
     var nextBtn = mk("button", "bf-next");
     nextBtn.type = "button";
     foot.appendChild(nextBtn);
-    [head, progress, summary, body, foot].forEach(function (n) { modal.appendChild(n); });
+    var demoNote = isLive ? null : mk("p", "bf-demo-note", DEMO_NOTE);
+    [head, demoNote, progress, summary, body, foot].forEach(function (n) { if (n) modal.appendChild(n); });
 
     // ---- state ----
     var state = null;
@@ -1874,8 +1999,7 @@
     function loadStaff() {
       if (staffList) return Promise.resolve(staffList);
       if (!isLive) { staffList = DEMO_STAFF; return Promise.resolve(staffList); }
-      return fetch(apiBase + "/bookings/" + companyId + "/staff")
-        .then(function (r) { return r.json(); })
+      return apiJson(apiBase + "/bookings/" + companyId + "/staff")
         .then(function (rows) { staffList = Array.isArray(rows) ? rows : []; return staffList; })
         .catch(function () { return null; });
     }
@@ -2080,8 +2204,7 @@
         return Promise.resolve(0);
       }
       var staffParam = state.staff === "any" ? "" : "&staffId=" + state.staff.id;
-      return fetch(apiBase + "/bookings/" + companyId + "/next-available?durationMinutes=" + duration + staffParam + serviceParam())
-        .then(function (r) { return r.ok ? r.json() : null; })
+      return apiJson(apiBase + "/bookings/" + companyId + "/next-available?durationMinutes=" + duration + staffParam + serviceParam(), QUICK_TIMEOUT_MS)
         .then(function (n) { return n && n.date ? weekOffsetOf(n.date) : 0; })
         .catch(function () { return 0; });
     }
@@ -2099,7 +2222,7 @@
       loadStaff().then(function (list) {
         if (steps[stepIndex] !== "time") return;
         body.innerHTML = "";
-        if (!list) { body.appendChild(mk("p", "bf-hint", "Kunde inte nå bokningssystemet just nu. Försök igen om en stund.")); return; }
+        if (!list) { body.appendChild(downNote(function () { goTo(stepIndex); })); return; }
         if (list.length === 0) { body.appendChild(mk("p", "bf-hint", "Onlinebokningen öppnar inom kort. Hör av dig direkt till oss så hjälper vi dig hitta en tid.")); return; }
         if (!state.staff) state.staff = list.length === 1 ? list[0] : "any";
         buildTimeStep(list);
@@ -2288,7 +2411,8 @@
         });
       }
 
-      function loadWeek() {
+      // `auto`: the 15 second refresh. If that one fails the customer keeps the times already on screen.
+      function loadWeek(auto) {
         var monday = startOfWeek(state.weekOffset);
         setRangeLabel(range, monday);
         prev.disabled = state.weekOffset <= 0;
@@ -2314,14 +2438,28 @@
               jobs.push(Promise.resolve({ dateStr: dateStr, staffId: p.id, slots: demoSlotsForDate(dateStr, p.id, duration), closed: d.getDay() === 0 }));
               return;
             }
-            jobs.push(fetch(apiBase + "/bookings/" + companyId + "/availability?staffId=" + p.id + "&date=" + dateStr + "&durationMinutes=" + duration + serviceParam())
-              .then(function (r) { return r.json(); })
+            jobs.push(apiJson(apiBase + "/bookings/" + companyId + "/availability?staffId=" + p.id + "&date=" + dateStr + "&durationMinutes=" + duration + serviceParam())
               .then(function (res) { return { dateStr: dateStr, staffId: p.id, slots: res.slots || [], closed: !!res.closed, timeOff: !!res.timeOff }; })
-              .catch(function () { return { dateStr: dateStr, staffId: p.id, slots: [], closed: false }; }));
+              .catch(function () { return { dateStr: dateStr, staffId: p.id, slots: [], closed: false, failed: true }; }));
           });
         });
         Promise.all(jobs).then(function (results) {
           if (steps[stepIndex] !== "time" || state.staff !== asked || state.weekOffset !== askedWeek || !daysRow.isConnected) return;
+          // The booking system being down must show as that (Axel 2026-11-07), never a week of "Fullt" or "Inga lediga tider".
+          var failed = results.filter(function (r) { return r.failed; }).length;
+          var askedN = results.filter(function (r) { return !r.tooFarAhead; }).length;
+          var anySlot = results.some(function (r) { return r.slots.length > 0; });
+          if (failed > 0 && (failed === askedN || !anySlot)) {
+            body.classList.remove("is-loading");
+            if (auto) return;
+            week = null;
+            daysRow.innerHTML = "";
+            slotsBox.innerHTML = "";
+            note.hidden = false;
+            note.textContent = "";
+            note.appendChild(downNote(function () { loadWeek(); }));
+            return;
+          }
           var perDay = {};
           var whoHas = {};
           var closedCount = {};
@@ -2367,7 +2505,14 @@
           body.classList.remove("is-loading");
           note.hidden = true;
           note.textContent = "";
-          if (state.notice) { note.hidden = false; note.textContent = state.notice; }
+          if (failed > 0 && !auto) {
+            note.hidden = false;
+            note.textContent = "Några dagar kunde inte hämtas och kan se tomma ut. ";
+            var reload = mk("button", "chip-link-btn", "Försök igen");
+            reload.type = "button";
+            reload.addEventListener("click", function () { loadWeek(); });
+            note.appendChild(reload);
+          } else if (state.notice) { note.hidden = false; note.textContent = state.notice; }
           else if (open === 0) {
             note.hidden = false;
             // Past the booking limit there is no next week to offer.
@@ -2392,7 +2537,7 @@
       }
       clearInterval(refreshTimer);
       refreshTimer = setInterval(function () {
-        if (popup.classList.contains("is-open") && steps[stepIndex] === "time" && document.visibilityState === "visible" && daysRow.isConnected) loadWeek();
+        if (popup.classList.contains("is-open") && steps[stepIndex] === "time" && document.visibilityState === "visible" && daysRow.isConnected) loadWeek(true);
       }, 15000);
     }
 
@@ -2583,7 +2728,7 @@
         err.hidden = !text;
         if (input) { input.setAttribute("aria-invalid", "true"); input.focus(); }
       }
-      setFooter("Bekräfta bokning", true, function () {
+      setFooter(isLive ? "Bekräfta bokning" : DEMO_CONFIRM_LABEL, true, function () {
         if (!/\p{L}{2,}/u.test(first.value)) return showErr("Fyll i ditt namn.", first);
         if (!isValidPhone(phone.value())) return showErr("Fyll i ett giltigt telefonnummer, t.ex. 70 123 45 67.", tel);
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(mail.value.trim())) return showErr("Fyll i din e-post, så skickar vi en bekräftelse.", mail);
@@ -2609,7 +2754,7 @@
           }, 500);
           return;
         }
-        fetch(apiBase + "/bookings/" + companyId, {
+        apiFetch(apiBase + "/bookings/" + companyId, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -2624,12 +2769,13 @@
             customerNote: noteParts.join("\n") || undefined,
             photos: state.photos.length ? state.photos.map(function (p) { return p.b64; }) : undefined,
           }),
-        })
+        }, BOOKING_TIMEOUT_MS)
           .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, status: r.status, body: b }; }); })
           .then(function (res) {
             if (res.ok) { state.confirmationEmailSent = !!(res.body && res.body.confirmationEmailSent); return next(); }
             nextBtn.disabled = false;
             nextBtn.textContent = "Bekräfta bokning";
+            if (res.status >= 500) { showErr(bookingUnconfirmedText()); return; }
             if (res.status === 409) {
               state.slot = null;
               state.notice = "Tiden hann bokas av någon annan. Välj en ny tid.";
@@ -2641,7 +2787,7 @@
           .catch(function () {
             nextBtn.disabled = false;
             nextBtn.textContent = "Bekräfta bokning";
-            showErr("Kunde inte nå bokningssystemet just nu.");
+            showErr(bookingUnconfirmedText());
           });
       });
       // a computer starts in the name field; on a phone the keyboard would cover the summary before it is read
@@ -2665,6 +2811,16 @@
       } catch (e) { return ""; }
     }
     function renderDoneStep() {
+      if (!isLive) {
+        title.textContent = "Exempel";
+        var example = mk("div", "bf-done");
+        example.appendChild(mk("p", "bf-done-title", "Ingen tid har bokats"));
+        example.appendChild(mk("p", "bf-done-line", "Det här var ett exempel på hur bokningen fungerar."));
+        example.appendChild(mk("p", "bf-done-fine", demoContactLine()));
+        body.appendChild(example);
+        setFooter("Stäng", true, close);
+        return;
+      }
       title.textContent = "Klart!";
       var done = mk("div", "bf-done");
       var check = mk("div", "bf-done-check", "✓");

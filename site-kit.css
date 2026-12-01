@@ -858,7 +858,7 @@ body[data-hero-effect="horizon"] .site-header:not(.is-scrolled) .site-logo { opa
 .team-band { display: grid; grid-template-columns: repeat(var(--team-cols, 4), minmax(0, 1fr)); border-top: 1px solid var(--team-line); }
 .team-bcol { padding: 2.25rem clamp(0.9rem, 2vw, 2rem) 2.5rem 0; display: grid; gap: 0.85rem; align-content: start; min-width: 0; }
 .team-bcol + .team-bcol { border-left: 1px solid var(--team-faint); padding-left: clamp(0.9rem, 2vw, 2rem); }
-.team-bcol .team-name { font-size: clamp(1.5rem, 2.3vw, 2.05rem); overflow-wrap: anywhere; }
+.team-bcol .team-name { font-size: clamp(1.5rem, 2.3vw, 2.05rem); overflow-wrap: break-word; }
 .team-bcol .team-book { justify-self: start; margin-top: 0.6rem; }
 @media (max-width: 860px) {
   .team-band { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -963,7 +963,7 @@ body .menu-groups.pm-enhanced {
 .visit-col:last-child { padding-right: 0; }
 .visit-col + .visit-col { border-left: 1px solid var(--visit-line); }
 .visit-label { font-size: 0.75rem; font-weight: 600; letter-spacing: 0.26em; text-transform: uppercase; color: var(--accent-text, var(--accent, inherit)); }
-.visit-head { font-family: var(--font-head, inherit); font-weight: 400; font-size: clamp(1.6rem, 2.6vw, 2rem); line-height: 1.15; margin: 0; overflow-wrap: anywhere; }
+.visit-head { font-family: var(--font-head, inherit); font-weight: 400; font-size: clamp(1.6rem, 2.6vw, 2rem); line-height: 1.15; margin: 0; overflow-wrap: break-word; }
 .visit-col p { margin: 0; color: var(--ink-faint, inherit); }
 .visit-link { display: inline-block; padding-bottom: 3px; border-bottom: 1px solid var(--accent, currentColor); color: inherit; text-decoration: none; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; }
 .visit-band .hours-list { margin: 0; max-width: none; width: 100%; border-top: 0; font-size: 0.95rem; }
@@ -989,13 +989,15 @@ body .menu-groups.pm-enhanced {
 .rv-title { font-family: var(--font-head, inherit); font-size: clamp(2.1rem, 4.6vw, 3.4rem); line-height: 1.08; margin: 0; text-wrap: balance; }
 .rv-item { margin: 0; display: flex; flex-direction: column; gap: 0.9rem; min-width: 0; }
 .rv-item .stars { display: inline-flex; gap: 2px; font-size: 0.85rem; }
-.rv-item blockquote { margin: 0; font-family: var(--font-head, inherit); font-size: 1.3rem; line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 7; line-clamp: 7; overflow: hidden; }
+.rv-item blockquote { margin: 0; font-family: var(--font-head, inherit); font-size: 1.3rem; line-height: 1.4; white-space: pre-line; overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 7; line-clamp: 7; overflow: hidden; }
 .rv-item blockquote.is-open { display: block; -webkit-line-clamp: unset; line-clamp: none; overflow: visible; }
 .rv-more { align-self: flex-start; margin: 0; padding: 0 0 2px; border: 0; border-bottom: 1px solid var(--accent, currentColor); border-radius: 0; background: transparent; box-shadow: none; color: inherit; font: inherit; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; cursor: pointer; }
 .rv-cite { margin-top: auto; font-size: 0.78rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-faint, #888); }
 .rv-single { max-width: 860px; margin: 0 auto; text-align: center; }
 .rv-single .rv-item { align-items: center; }
 .rv-single blockquote { font-size: clamp(1.8rem, 4vw, 3rem); line-height: 1.2; -webkit-line-clamp: 6; line-clamp: 6; }
+/* one large quote is centred, so it is only as wide as its longest word: a very long word may break here (test:stress-sections) */
+.rv-single blockquote { max-width: 100%; overflow-wrap: anywhere; }
 .rv-single.is-long blockquote { font-size: clamp(1.35rem, 2.6vw, 1.9rem); line-height: 1.35; -webkit-line-clamp: 8; line-clamp: 8; }
 .rv-single .rv-more { align-self: center; }
 .rv-cols { display: grid; grid-template-columns: repeat(var(--rv-cols, 3), minmax(0, 1fr)); border-block: 1px solid var(--rv-line); }
@@ -1268,7 +1270,7 @@ body.sk-selma[data-hero-effect="horizon"] .hero-frame > .site-header, body.sk-se
 .about-facts { margin: 0; border-top: 1px solid var(--about-line); }
 .about-facts > div { display: grid; grid-template-columns: minmax(110px, 0.5fr) 1fr; gap: 1.25rem; padding: 1.35rem 0; border-bottom: 1px solid color-mix(in srgb, var(--ink, #222) 10%, transparent); align-items: center; }
 .about-facts dt { font-size: 0.75rem; font-weight: 600; letter-spacing: 0.22em; text-transform: uppercase; color: var(--accent-text, var(--accent, currentColor)); }
-.about-facts dd { margin: 0; font-size: 1.1rem; overflow-wrap: anywhere; }
+.about-facts dd { margin: 0; font-size: 1.1rem; overflow-wrap: break-word; }
 @media (max-width: 800px) { .about-block.is-facts { grid-template-columns: minmax(0, 1fr); gap: 1.75rem; } }
 
 /* Hours "side": the section heading above the framed block is centred like the block itself (Edwin's #2). */
@@ -1571,7 +1573,7 @@ section.section:has(> .reviews-block) { padding-block: clamp(36px, 5vw, 64px); }
 .about-facts { border-top: 1px solid var(--about-line); margin-top: 0.5rem; }
 .about-fact { display: grid; grid-template-columns: minmax(7rem, 0.5fr) minmax(0, 1fr); gap: 1.25rem; padding: 1.35rem 0; border-bottom: 1px solid var(--about-faint); font-size: 1.1rem; align-items: baseline; }
 .about-fact-label { font-size: 0.75rem; letter-spacing: 0.22em; text-transform: uppercase; color: var(--accent-text, var(--accent, inherit)); }
-.about-fact-value { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; align-items: baseline; overflow-wrap: anywhere; }
+.about-fact-value { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; align-items: baseline; overflow-wrap: break-word; }
 .about-fact .team-book { font-size: 0.72rem; }
 @media (max-width: 800px) { .about-block.is-facts { grid-template-columns: minmax(0, 1fr); } }
 
@@ -1643,7 +1645,7 @@ section.section:has(> .reviews-block) { padding-block: clamp(36px, 5vw, 64px); }
    grid pushed the page sideways. clip (not hidden) keeps sticky headers working. */
 html, body { overflow-x: clip; }
 .menu-groups > *, .price-item, .price-item > * { min-width: 0; }
-.price-item-name { overflow-wrap: anywhere; }
+.price-item-name { overflow-wrap: break-word; }
 
 /*
  * One alignment per block (Edwin 2026-11-02, Salong Lunzo: the name in the middle, "Om oss" and the text to the left).
@@ -1682,6 +1684,8 @@ section > .about-block, section.vs { text-align: left; }
 .bf-who { display: flex; gap: 0.5rem; margin: 0 0 1.1rem; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; padding: 2px; }
 .bf-who::-webkit-scrollbar { display: none; }
 .bf-who-btn { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 0.5rem; min-height: 44px; padding: 0.3rem 0.9rem 0.3rem 0.35rem; border: 1px solid var(--border, var(--ink-faint, rgba(0, 0, 0, 0.16))); border-radius: 999px; background: transparent; color: var(--ink, inherit); font: inherit; font-size: 0.9rem; font-weight: 500; white-space: nowrap; cursor: pointer; transition: border-color 160ms ease, background-color 160ms ease; }
+/* a very long name (test:booking-stress) is cut with … so one choice never gets wider than a phone */
+.bf-who-btn > span:not(.bf-avatar) { max-width: 13em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bf-who-btn .bf-avatar { width: 32px; height: 32px; font-size: 0.72rem; flex: none; }
 .bf-who-btn .bf-avatar svg { width: 19px; height: 19px; }
 .bf-who-btn[aria-pressed="true"] { border-color: var(--accent-deep, var(--accent, #333)); box-shadow: inset 0 0 0 1px var(--accent-deep, var(--accent, #333)); background: color-mix(in srgb, var(--accent, #888) 10%, transparent); font-weight: 600; }
@@ -1758,3 +1762,32 @@ section > .about-block, section.vs { text-align: left; }
   .bf .bf-slot-grid .slot-btn, .sk-selma .booking-widget-modal .bf-slot-grid .slot-btn { min-height: 52px; font-size: 1.05rem; }
 }
 @media (prefers-reduced-motion: reduce) { .booking-widget-modal.bf { transition: none; } }
+/* A demo never reads like a real booking: on from the moment the booking opens (2026-11-07). */
+.bf-demo-note { margin: 0; padding: 0.55rem 1.25rem; font-size: 0.82rem; line-height: 1.4; font-weight: 600; text-align: center; color: #5c4300; background: #fbf0cf; }
+#bdBackdrop .bf-demo-note { border-radius: 6px; margin-bottom: 0.7rem; }
+
+/* The booking system is down or too slow: shown instead of an empty or fully booked calendar (2026-11-07). */
+.bf-down { margin: 0.4rem 0 0.8rem; padding: 0.8rem 1rem; border-radius: 6px; background: #fbf0cf; color: #5c4300; font-size: 0.92rem; line-height: 1.45; text-align: center; }
+.bf-down p { margin: 0 0 0.55rem; font-weight: 600; }
+
+/* Many price headings (2026-11-07): when the row of categories doesn't fit on one line (site-kit.js measures), it wraps onto
+   more lines, centred, so every heading is whole on every screen instead of running off the edge. */
+.pm-enhanced.pm-wrap .pm-menu { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 clamp(1rem, 3vw, 2rem); overflow: visible; border-right: 0; border-block: 0; border-bottom: 1px solid var(--pm-line); }
+.pm-enhanced.pm-wrap .pm-menu .pm-item { display: block; flex: 0 1 auto; max-width: 100%; white-space: normal; text-align: center; padding: 0.7rem 0.25rem; border-bottom: 1px solid transparent; margin-bottom: -1px; }
+.pm-enhanced.pm-wrap .pm-item b { display: block; font-size: clamp(1.05rem, 2.8vw, 1.35rem); overflow-wrap: anywhere; }
+.pm-enhanced.pm-wrap .pm-item span, .pm-enhanced.pm-wrap .pm-item::after { display: none; }
+.pm-enhanced.pm-wrap .pm-item[aria-selected="true"] { border-bottom-color: var(--accent, currentColor); }
+
+/* Worst-case text (2026-11-07, test:stress-sections): a long name, address or e-mail address, or one very long word, must wrap
+   inside its box instead of pushing the page sideways or running over its neighbour. */
+.team-name, .team-role, .team-title, .about-title, .about-eyebrow, .about-lede, .about-text, .about-text p, .about-fact-label,
+.vs-title, .vs-contact dd, .vs-contact a, .vs a, .vs address, .vs p, .faq-title, .faq-item summary, .faq-item p,
+.rv-title, .review-quote, .review-author, .rv-author { overflow-wrap: anywhere; min-width: 0; }
+.vs-contact { grid-template-columns: auto minmax(0, 1fr); }
+.team-book { white-space: normal; text-align: center; }
+@media (max-width: 640px) {
+  .team-row { grid-template-columns: minmax(0, 1fr) minmax(0, 8.5em); }
+  .team-row .team-name { font-size: clamp(1.4rem, 6.4vw, 1.85rem); }
+  .team-col .team-name { font-size: clamp(1.5rem, 6.4vw, 2rem); }
+}
+.vs-card { box-sizing: border-box; }
