@@ -3262,8 +3262,23 @@
     });
   }
 
+  /**
+   * A part the salon hid (Ändringar > Delar av sidan, config/pageSections.ts): site-kit.css hides the part, this hides
+   * the menu's links to it (and a list item holding only that link), so the menu never points at nothing.
+   */
+  function wireHiddenSections() {
+    Array.prototype.forEach.call(document.querySelectorAll('a[href^="#"]'), function (a) {
+      var id = a.getAttribute("href").slice(1);
+      var to = id && document.getElementById(id);
+      if (!to || !to.closest("[data-sk-hidden]")) return;
+      var li = a.parentNode && a.parentNode.tagName === "LI" && a.parentNode.children.length === 1 ? a.parentNode : null;
+      (li || a).style.display = "none";
+    });
+  }
+
   function init() {
     wireClosure();
+    wireHiddenSections();
     renderStars();
     wireServiceGroups();
     wirePriceMenu();

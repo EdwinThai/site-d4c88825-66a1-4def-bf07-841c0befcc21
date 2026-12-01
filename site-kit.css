@@ -941,6 +941,8 @@ body .menu-groups.pm-enhanced {
 .hours-list li { border-bottom-color: color-mix(in srgb, var(--ink, #222) 10%, transparent); }
 .hours-list li:last-child { border-bottom-color: var(--hours-line); }
 .hours-list li.is-today .hd-day, .hours-list li.is-today .hd-time { color: var(--accent-text, var(--accent, inherit)); }
+/* A part the salon hid in Ändringar (2026-11-30, config/pageSections.ts): gone, whatever the page's own CSS says */
+[data-sk-hidden] { display: none !important; }
 /* Avvikande öppettider (2026-11-30, config/specialDays.ts): a short list under the week, as wide as the week */
 .hours-special { margin: 1.1rem 0 0; max-width: 420px; width: 100%; }
 .hours-special .hs-title { margin: 0 0 0.35rem; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase; color: var(--ink-faint, #888); }
