@@ -1958,6 +1958,11 @@
     var companyId = popup.getAttribute("data-company-id");
     var apiBase = popup.getAttribute("data-api-base") || "";
     var isLive = popup.getAttribute("data-live") === "true";
+    // The sales film (backend tutorialVideo.ts, 2026-12-05): a demo site played inside the film's own frame with #film
+    // shows the booking as the salon's customers will see it once it is live ("Din tid är bokad"). Still nothing is
+    // sent: every call stays the demo's. Never on a page opened on its own, so a real visitor never gets this.
+    var filmMode = !isLive && window.top !== window && /(^|[#&])film(&|$)/.test(location.hash);
+    var looksLive = isLive || filmMode;
     var useHairStep = popup.getAttribute("data-hair-step") !== "false";
 
     // ---- static frame ----
@@ -1985,7 +1990,7 @@
     var nextBtn = mk("button", "bf-next");
     nextBtn.type = "button";
     foot.appendChild(nextBtn);
-    var demoNote = isLive ? null : mk("p", "bf-demo-note", DEMO_NOTE);
+    var demoNote = looksLive ? null : mk("p", "bf-demo-note", DEMO_NOTE);
     [head, demoNote, progress, summary, body, foot].forEach(function (n) { if (n) modal.appendChild(n); });
 
     // ---- state ----
@@ -2728,7 +2733,7 @@
         err.hidden = !text;
         if (input) { input.setAttribute("aria-invalid", "true"); input.focus(); }
       }
-      setFooter(isLive ? "Bekräfta bokning" : DEMO_CONFIRM_LABEL, true, function () {
+      setFooter(looksLive ? "Bekräfta bokning" : DEMO_CONFIRM_LABEL, true, function () {
         if (!/\p{L}{2,}/u.test(first.value)) return showErr("Fyll i ditt namn.", first);
         if (!isValidPhone(phone.value())) return showErr("Fyll i ett giltigt telefonnummer, t.ex. 70 123 45 67.", tel);
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(mail.value.trim())) return showErr("Fyll i din e-post, så skickar vi en bekräftelse.", mail);
@@ -2811,7 +2816,7 @@
       } catch (e) { return ""; }
     }
     function renderDoneStep() {
-      if (!isLive) {
+      if (!looksLive) {
         title.textContent = "Exempel";
         var example = mk("div", "bf-done");
         example.appendChild(mk("p", "bf-done-title", "Ingen tid har bokats"));
