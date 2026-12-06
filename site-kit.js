@@ -435,6 +435,8 @@
    */
   function wireFaqMenu() {
     Array.prototype.forEach.call(document.querySelectorAll(".faq-block.is-menu"), function (block) {
+      // once only: init() called this twice (2026-12-04), so every menu FAQ showed two menus and two answers
+      if (block.classList.contains("is-ready")) return;
       var list = block.querySelector(".faq-list");
       var items = list ? Array.prototype.slice.call(list.querySelectorAll(".faq-item")) : [];
       if (items.length < 2) return;
@@ -3446,7 +3448,6 @@
     wireHoursList();
     wireFaqMenu();
     wireReviewsBlock();
-    wireFaqMenu();
     wireCountUp();
     wireReveal();
     wireHeroIntro();
