@@ -3176,6 +3176,55 @@
       else if (window.fetch) fetch(url, { method: "POST", mode: "no-cors", keepalive: true });
     } catch (e) {}
   }
+  /**
+   * Has the salon seen its demo? (2026-12-02, backend config/demoViews.ts). The demo link in the sales mail
+   * carries ?d=<token>. Opened with it, the page pings POST /bookings/:id/demo-view at once and every 20 s while
+   * it is in view, with how far down it has been and whether the booking was opened, so AIOS can show "sett
+   * sidan" and "inne just nu". The token is taken out of the address bar (a shared or bookmarked address isn't
+   * counted as them) and kept for this tab only, so a reload continues the same visit. Nothing is stored on the
+   * visitor's device beyond that tab, no cookie. Not inside a frame, not in automated browsers.
+   */
+  function wireDemoView() {
+    try {
+      var src = siteDataSource();
+      if (!src || window.parent !== window || navigator.webdriver) return;
+      var token = null, visit = null;
+      var m = /[?&]d=([A-Za-z0-9_-]{8,32})(?:&|$)/.exec(location.search);
+      try { var saved = JSON.parse(sessionStorage.getItem("aiosDemoView") || "null"); if (saved && saved.t && saved.v) { token = saved.t; visit = saved.v; } } catch (e) {}
+      if (m && m[1] !== token) {
+        token = m[1];
+        visit = (Date.now().toString(36) + Math.random().toString(36).slice(2, 12)).replace(/[^a-z0-9]/g, "");
+      }
+      if (!token) return;
+      try { sessionStorage.setItem("aiosDemoView", JSON.stringify({ t: token, v: visit })); } catch (e) {}
+      if (m && window.history && history.replaceState) {
+        var rest = location.search.replace(/([?&])d=[^&]*(&|$)/, function (_, a, b) { return b ? a : ""; }).replace(/[?&]$/, "");
+        history.replaceState(history.state, "", location.pathname + rest + location.hash);
+      }
+      var url = src.apiBase.replace(/\/$/, "") + "/bookings/" + encodeURIComponent(src.companyId) + "/demo-view";
+      var maxScroll = 0, booking = false;
+      function measure() {
+        var doc = document.documentElement;
+        var h = Math.max(doc.scrollHeight - window.innerHeight, 1);
+        maxScroll = Math.max(maxScroll, Math.min(100, Math.round(((window.scrollY || doc.scrollTop || 0) / h) * 100)));
+        if (!booking && document.querySelector("#bookingWidget.is-open, .booking-widget-backdrop.is-open, [id^='bd'].is-open")) booking = true;
+      }
+      function ping() {
+        measure();
+        var body = JSON.stringify({ t: token, v: visit, s: maxScroll, b: booking });
+        try {
+          if (navigator.sendBeacon && navigator.sendBeacon(url, body)) return;
+        } catch (e) {}
+        if (window.fetch) fetch(url, { method: "POST", mode: "no-cors", keepalive: true, body: body }).catch(function () {});
+      }
+      window.addEventListener("scroll", measure, { passive: true });
+      document.addEventListener("click", function () { setTimeout(measure, 300); }, true);
+      ping();
+      setInterval(function () { if (document.visibilityState === "visible") ping(); }, 20000);
+      document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") ping(); });
+      window.addEventListener("pagehide", ping);
+    } catch (e) {}
+  }
   var DAY_ROWS = [["1", "Måndag"], ["2", "Tisdag"], ["3", "Onsdag"], ["4", "Torsdag"], ["5", "Fredag"], ["6", "Lördag"], ["0", "Söndag"]];
   function syncHoursDom(weekly) {
     Array.prototype.forEach.call(document.querySelectorAll(".hours-list"), function (list) {
@@ -3457,6 +3506,7 @@
     wireMonoBadge();
     wireHeaderScrollState();
     countVisit();
+    wireDemoView();
 
     // Prices, hours, team and everything booking reads from them are wired
     // after today's values from Bokningar are in (loadSiteData above).
