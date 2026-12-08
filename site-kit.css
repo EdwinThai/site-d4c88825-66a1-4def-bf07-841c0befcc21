@@ -1769,6 +1769,9 @@ section > .about-block, section.vs { text-align: left; }
 /* The booking system is down or too slow: shown instead of an empty or fully booked calendar (2026-11-07). */
 .bf-down { margin: 0.4rem 0 0.8rem; padding: 0.8rem 1rem; border-radius: 6px; background: #fbf0cf; color: #5c4300; font-size: 0.92rem; line-height: 1.45; text-align: center; }
 .bf-down p { margin: 0 0 0.55rem; font-weight: 600; }
+/* the salon's subscription has ended: the popup only gives the number (site-kit.js openPhoneOnly) */
+.bf-phone-only { margin: 1.2rem 0; padding: 0.4rem 0.5rem; background: transparent; color: inherit; font-size: 1rem; }
+.bf-phone-only a.chip-link-btn { display: inline-block; text-decoration: none; }
 
 /* Many price headings (2026-11-07): when the row of categories doesn't fit on one line (site-kit.js measures), it wraps onto
    more lines, centred, so every heading is whole on every screen instead of running off the edge. */

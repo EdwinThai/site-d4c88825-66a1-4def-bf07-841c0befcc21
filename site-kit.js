@@ -1261,7 +1261,15 @@
   var API_TIMEOUT_MS = 7000;
   var QUICK_TIMEOUT_MS = 3000; // "first free week" only decides which week to open on, so it never holds the calendar back long
   var BOOKING_TIMEOUT_MS = 20000;
+  // The salon's subscription has ended (backend config/subscription.ts, 2026-12-08): the page stays, but every way to
+  // book becomes the salon's phone number. Set from site-data's phoneOnly before the booking is wired.
+  var bookingByPhoneOnly = false;
+  function phoneOnlyText() {
+    var number = salonPhone();
+    return number ? "Ring salongen på " + number + " så bokar de en tid åt dig." : "Kontakta salongen direkt så bokar de en tid åt dig.";
+  }
   function bookingDownText() {
+    if (bookingByPhoneOnly) return phoneOnlyText();
     var number = salonPhone();
     return "Bokningen fungerar inte just nu. " + (number ? "Ring salongen på " + number + " så hjälper de dig." : "Kontakta salongen direkt så hjälper de dig.");
   }
@@ -2861,7 +2869,32 @@
     function stepsFor(profile, withVariant) {
       return (withVariant ? ["variant"] : []).concat(["time", "details", "done"]);
     }
+    // No online booking any more: the popup only says how to book, with the number to tap.
+    function openPhoneOnly() {
+      state = null;
+      steps = ["done"];
+      stepIndex = 0;
+      popup.classList.add("is-open");
+      backBtn.style.visibility = "hidden";
+      progressFill.style.width = "100%";
+      summary.hidden = true;
+      modal.setAttribute("data-step", "done");
+      title.textContent = "Boka tid";
+      setFooter(null);
+      body.innerHTML = "";
+      var box = mk("div", "bf-down bf-phone-only");
+      box.appendChild(mk("p", null, phoneOnlyText()));
+      var tel = document.querySelector('a[href^="tel:"]');
+      if (tel && salonPhone()) {
+        var call = mk("a", "chip-link-btn", "Ring " + salonPhone());
+        call.href = tel.getAttribute("href");
+        box.appendChild(call);
+      }
+      body.appendChild(box);
+      try { title.focus({ preventScroll: true }); } catch (e) {}
+    }
     function open(service) {
+      if (bookingByPhoneOnly) { openPhoneOnly(); return; }
       photosAllowed(); // asked now, answered before Dina uppgifter
       // A broad service group (wireServiceGroups): pick the exact variant first.
       if (service.variants) service = Object.assign({}, service, { variants: service.variants.map(withCatalogDuration) });
@@ -3512,6 +3545,7 @@
     // after today's values from Bokningar are in (loadSiteData above).
     loadSiteData(function (data) {
       if (data) applySiteData(data);
+      if (data && data.phoneOnly) bookingByPhoneOnly = true;
       wireServiceGroups();
       wirePriceMenu();
       wireHoursList();
