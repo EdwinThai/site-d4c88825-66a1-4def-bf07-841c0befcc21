@@ -1047,8 +1047,8 @@
    * once the network problem is fixed, a demo silently creating REAL
    * booking rows would be its own bug.
    *
-   * So every generated site defaults to demo mode (fully client-side,
-   * zero network calls, nothing persisted) UNLESS the booking root element
+   * So every generated site defaults to demo mode (nothing sent, nothing
+   * persisted) UNLESS the booking root element
    * carries `data-live="true"` — a deliberate, human, later flip (set once
    * the business is actually operating for real, e.g. via the portal) that
    * this file otherwise never sets on its own. Demo mode is not a
@@ -1057,6 +1057,13 @@
    * tutorialVideo.ts already uses, so the tutorial and the live demo site
    * always tell the same story) — just answered locally instead of over
    * the network.
+   *
+   * Since 2026-12-23 the popup's demo READS the salon's own people, hours,
+   * free times and lengths from the server, like the live one (Edwin, on a
+   * demo with Anna, Sebastian and five times a day: "tiderna stämmer inte,
+   * jag vill ändå att de ska visa ganska korrekt"). It still sends nothing.
+   * The example below is what is left when there is nothing to read: no
+   * answer, no staff, no open day, or the sales film (#film).
    */
   var DEMO_STAFF = [
     { id: "demo-staff-anna", name: "Anna", title: "Personal" },
@@ -2004,6 +2011,10 @@
     var demoNote = looksLive ? null : mk("p", "bf-demo-note", DEMO_NOTE);
     [head, demoNote, progress, summary, body, foot].forEach(function (n) { if (n) modal.appendChild(n); });
 
+    // Whether people and times are the salon's own, from the server: always when live, in a demo once it has answered
+    // (see loadStaff); false = the example (DEMO_STAFF).
+    var ownTimes = isLive;
+
     // ---- state ----
     var state = null;
     var steps = [];
@@ -2014,7 +2025,15 @@
 
     function loadStaff() {
       if (staffList) return Promise.resolve(staffList);
-      if (!isLive) { staffList = DEMO_STAFF; return Promise.resolve(staffList); }
+      if (filmMode) { staffList = DEMO_STAFF; return Promise.resolve(staffList); }
+      if (!isLive) {
+        // a demo never gets stuck on the network: no quick answer, nobody there or no open day ahead = the example
+        return Promise.all([
+          apiJson(apiBase + "/bookings/" + companyId + "/staff", QUICK_TIMEOUT_MS),
+          apiJson(apiBase + "/bookings/" + companyId + "/next-available?durationMinutes=" + state.service.durationMinutes + serviceParam(), QUICK_TIMEOUT_MS),
+        ]).then(function (got) { return Array.isArray(got[0]) && got[0].length && got[1] && got[1].date ? got[0] : null; }, function () { return null; })
+          .then(function (rows) { ownTimes = !!rows; staffList = rows || DEMO_STAFF; return staffList; });
+      }
       return apiJson(apiBase + "/bookings/" + companyId + "/staff")
         .then(function (rows) { staffList = Array.isArray(rows) ? rows : []; return staffList; })
         .catch(function () { return null; });
@@ -2029,7 +2048,7 @@
     function catalogKey(name) {
       return String(name || "").toLowerCase().replace(/[‐-―]/g, "-").replace(/\s+/g, " ").replace(/^[\s.,:;·-]+|[\s.,:;·-]+$/g, "").trim();
     }
-    if (isLive) {
+    if (!filmMode) {
       fetch(apiBase + "/bookings/" + companyId + "/services")
         .then(function (r) { return r.ok ? r.json() : []; })
         .then(function (rows) {
@@ -2047,9 +2066,11 @@
       return state.service && state.service.name ? "&serviceName=" + encodeURIComponent(state.service.name) : "";
     }
 
+    // A salon whose people aren't known has one person with the salon's own name: that is not a hairdresser's name
+    var salonName = ((document.querySelector('meta[property="og:site_name"]') || {}).content || "").trim().toLowerCase();
     function staffName(id) {
       var s = (staffList || []).filter(function (x) { return x.id === id; })[0];
-      return s ? s.name : "";
+      return s && String(s.name).trim().toLowerCase() !== salonName ? s.name : "";
     }
 
     function renderSummary() {
@@ -2210,7 +2231,7 @@
     }
     function firstFreeWeek() {
       var duration = state.service.durationMinutes;
-      if (!isLive) {
+      if (!ownTimes) {
         var d = new Date();
         for (var i = 0; i < 14; i++) {
           var dateStr = isoDate(d);
@@ -2450,12 +2471,17 @@
               jobs.push(Promise.resolve({ dateStr: dateStr, staffId: p.id, slots: [], closed: false, tooFarAhead: true }));
               return;
             }
-            if (!isLive) {
+            if (!ownTimes) {
               jobs.push(Promise.resolve({ dateStr: dateStr, staffId: p.id, slots: demoSlotsForDate(dateStr, p.id, duration), closed: d.getDay() === 0 }));
               return;
             }
             jobs.push(apiJson(apiBase + "/bookings/" + companyId + "/availability?staffId=" + p.id + "&date=" + dateStr + "&durationMinutes=" + duration + serviceParam())
-              .then(function (res) { return { dateStr: dateStr, staffId: p.id, slots: res.slots || [], closed: !!res.closed, timeOff: !!res.timeOff }; })
+              .then(function (res) {
+                var slots = res.slots || [];
+                // a time "booked" in this demo is gone from it, like a real one would be
+                if (!isLive) slots = slots.filter(function (t) { return !overlapsDemoBooking(dateStr, hmToMin(t), duration, p.id); });
+                return { dateStr: dateStr, staffId: p.id, slots: slots, closed: !!res.closed, timeOff: !!res.timeOff };
+              })
               .catch(function () { return { dateStr: dateStr, staffId: p.id, slots: [], closed: false, failed: true }; }));
           });
         });
@@ -2552,7 +2578,8 @@
         firstFreeWeek().then(function (offset) { if (steps[stepIndex] !== "time" || state.staff !== askedFor) return; state.weekOffset = offset; loadWeek(); });
       }
       clearInterval(refreshTimer);
-      refreshTimer = setInterval(function () {
+      // nobody else books in a demo: nothing to look for again
+      if (isLive) refreshTimer = setInterval(function () {
         if (popup.classList.contains("is-open") && steps[stepIndex] === "time" && document.visibilityState === "visible" && daysRow.isConnected) loadWeek(true);
       }, 15000);
     }
