@@ -126,7 +126,8 @@
       var price = document.createElement("div");
       price.className = "price-item-price";
       if (min !== null) {
-        if (variants.length > 1) {
+        // one service with a "från" price keeps it too (2026-12-23, Frisseboa: "från 1 690 kr" was shown as "1 690 kr")
+        if (variants.length > 1 || /^från /i.test(variants[0].priceLabel)) {
           var fromEl = document.createElement("span");
           fromEl.className = "price-item-from";
           fromEl.textContent = "Från";
@@ -2948,7 +2949,7 @@
         open({
           name: btn.getAttribute("data-service-name") || "Tjänst",
           durationMinutes: parseInt(btn.getAttribute("data-duration-minutes"), 10) || 30,
-          priceLabel: priceEl ? priceEl.textContent.trim() : "",
+          priceLabel: priceEl ? (item.querySelector(".price-item-from") ? "från " : "") + priceEl.textContent.trim() : "",
         });
       });
     });
