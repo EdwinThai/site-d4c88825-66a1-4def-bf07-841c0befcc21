@@ -3549,7 +3549,29 @@
     });
   }
 
+  // Google's map only after a click (2026-12-23, visitSection.ts deferMapEmbeds): an embedded Google map sets Google's
+  // cookies and sends the visitor's IP address to Google as soon as it loads, which needs the visitor's yes. The map
+  // waits in a <template> (never loaded by the browser) until the button in its place is clicked.
+  function wireMapDefer() {
+    var slots = document.querySelectorAll(".map-defer");
+    for (var i = 0; i < slots.length; i++) {
+      (function (slot) {
+        var btn = slot.querySelector(".map-defer-btn");
+        var tpl = slot.querySelector("template");
+        if (!btn || !tpl || !tpl.content || slot.getAttribute("data-wired")) return;
+        slot.setAttribute("data-wired", "1");
+        btn.addEventListener("click", function () {
+          var map = tpl.content.cloneNode(true);
+          var frame = map.querySelector("iframe");
+          if (frame) frame.removeAttribute("loading");
+          if (slot.parentNode) slot.parentNode.replaceChild(map, slot);
+        });
+      })(slots[i]);
+    }
+  }
+
   function init() {
+    wireMapDefer();
     wireClosure();
     wireHiddenSections();
     renderStars();

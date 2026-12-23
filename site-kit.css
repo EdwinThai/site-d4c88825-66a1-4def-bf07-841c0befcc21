@@ -1335,6 +1335,33 @@ section:has(> .visit-band.is-side) > .visit-band { text-align: left; }
 .vs-map { border: 1px solid var(--vs-line); background: color-mix(in srgb, var(--accent, #999) 8%, var(--paper, #fff)); overflow: hidden; }
 /* The map is always Google's own, in colour (Edwin 2026-11-02: no grey or inverted map, also not on dark sections). */
 .vs-map iframe { display: block; width: 100%; height: 100%; border: 0; }
+/* Google's map only after a click (2026-12-23, visitSection.ts deferMapEmbeds): until then a button in its place, on
+   a faint pattern of streets, and nothing is loaded from Google. The map waits in the <template>. */
+.map-defer {
+  position: relative; display: grid; place-items: center; width: 100%; height: 100%; min-height: 240px;
+  background-color: color-mix(in srgb, var(--accent, #999) 8%, var(--paper, #fff));
+  background-image:
+    repeating-linear-gradient(32deg, transparent 0 118px, color-mix(in srgb, var(--ink, #222) 8%, transparent) 118px 124px),
+    repeating-linear-gradient(-58deg, transparent 0 176px, color-mix(in srgb, var(--ink, #222) 6%, transparent) 176px 180px),
+    repeating-linear-gradient(90deg, transparent 0 230px, color-mix(in srgb, var(--ink, #222) 4%, transparent) 230px 232px);
+}
+.vs-map .map-defer { min-height: 0; }
+.map-defer > template { display: none; }
+.map-defer-btn {
+  display: grid; justify-items: center; gap: 8px; padding: 12px 20px; border: 0; background: none;
+  color: var(--ink, #222); font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.map-defer-pin { width: 34px; height: 34px; fill: var(--accent, #222); stroke: var(--paper, #fff); stroke-width: 1.2; }
+.map-defer-pin circle { fill: var(--paper, #fff); stroke: none; }
+.map-defer-cta {
+  display: inline-block; padding: 12px 24px; border-radius: 999px; background: var(--ink, #222); color: var(--paper, #fff);
+  font-size: 15px; font-weight: 600; line-height: 1.2; transition: transform 160ms ease, box-shadow 160ms ease;
+}
+.map-defer-note { font-size: 12.5px; line-height: 1.3; opacity: 0.72; }
+.map-defer-btn:focus-visible { outline: none; }
+.map-defer-btn:focus-visible .map-defer-cta { outline: 2px solid var(--accent, #222); outline-offset: 3px; }
+@media (hover: hover) and (pointer: fine) { .map-defer-btn:hover .map-defer-cta { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.14); } }
+@media (prefers-reduced-motion: reduce) { .map-defer-cta { transition: none; } }
 .vs-map.is-square { aspect-ratio: 1 / 1; max-height: 520px; }
 .vs-map.is-framed { max-width: 860px; aspect-ratio: 16 / 9; margin: 36px auto 0; padding: 10px; }
 .vs-addr { font-family: var(--font-head, inherit); font-weight: 400; font-size: clamp(30px, 4.4vw, 56px); line-height: 1.1; margin: 0 0 6px; text-wrap: balance; }
