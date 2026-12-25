@@ -1963,7 +1963,6 @@
       return;
     }
     var preferredStaffName = null;
-    var preferredDay = null; // #boka=...&dag=YYYY-MM-DD from Väntelistan's mail: the time step opens on that day
     teamLinks.forEach(function (a) {
       a.addEventListener("click", function (e) {
         e.preventDefault();
@@ -2420,72 +2419,6 @@
           daysRow.appendChild(b);
         });
       }
-      /**
-       * Väntelistan (2026-12-24, backend config/waitlist.ts): a full day on a live site offers "Meddela mig". The
-       * address is kept until the day has passed; when a time with this person (or anyone) for this length frees up,
-       * one mail goes out with a link back to this day. Never on a demo: nobody would ever be mailed.
-       */
-      function waitForm(dateStr) {
-        var box = mk("form", "bf-wait");
-        box.noValidate = true;
-        box.appendChild(mk("p", "bf-wait-lead", "Vill du få ett mejl om en tid blir ledig den här dagen?"));
-        var row = mk("div", "bf-wait-row");
-        var input = document.createElement("input");
-        input.type = "email";
-        input.className = "bf-wait-input";
-        input.autocomplete = "email";
-        input.inputMode = "email";
-        input.placeholder = "din@mejl.se";
-        input.setAttribute("aria-label", "Din e-postadress");
-        if (state.contact && state.contact.email) input.value = state.contact.email;
-        var send = mk("button", "bf-wait-btn", "Meddela mig");
-        send.type = "submit";
-        row.appendChild(input);
-        row.appendChild(send);
-        box.appendChild(row);
-        var msg = mk("p", "bf-wait-msg", "");
-        msg.setAttribute("role", "status");
-        box.appendChild(msg);
-        var phoneLine = function () { var n = salonPhone(); return n ? " Du kan också ringa salongen på " + n + "." : ""; };
-        box.addEventListener("submit", function (e) {
-          e.preventDefault();
-          var email = input.value.trim();
-          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { msg.textContent = "Skriv en giltig e-postadress."; input.focus(); return; }
-          send.disabled = true;
-          send.textContent = "Skickar …";
-          msg.textContent = "";
-          apiFetch(apiBase + "/bookings/" + companyId + "/waitlist", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              date: dateStr,
-              staffId: state.staff && state.staff !== "any" && state.staff.id ? state.staff.id : null,
-              service: state.service.name,
-              durationMinutes: state.service.durationMinutes || 30,
-              email: email,
-            }),
-          }, API_TIMEOUT_MS)
-            .then(function (r) { return r.json().catch(function () { return {}; }).then(function (b) { return { ok: r.ok, status: r.status, body: b }; }); })
-            .then(function (res) {
-              if (res.ok) {
-                box.innerHTML = "";
-                box.classList.add("is-done");
-                box.appendChild(mk("p", "bf-wait-lead", "Klart! Blir en tid ledig den här dagen får du ett mejl till " + email + "."));
-                return;
-              }
-              send.disabled = false;
-              send.textContent = "Meddela mig";
-              if (res.status === 409) { state.notice = "En tid har just blivit ledig."; loadWeek(); return; }
-              msg.textContent = res.status >= 500 ? "Det gick inte att spara just nu." + phoneLine() : (res.body && res.body.error) || "Det gick inte att spara.";
-            })
-            .catch(function () {
-              send.disabled = false;
-              send.textContent = "Meddela mig";
-              msg.textContent = "Det gick inte att spara just nu." + phoneLine();
-            });
-        });
-        return box;
-      }
       function drawSlots() {
         slotsBox.innerHTML = "";
         var dateStr = state.dayStr, slots = (week.perDay[dateStr] || []).slice();
@@ -2494,12 +2427,6 @@
         if (!slots.length) {
           var closed = week.closedDays[dateStr];
           slotsBox.appendChild(mk("p", "bf-slots-none", closed === true ? "Stängt den här dagen." : typeof closed === "string" ? closed + "." : "Inga lediga tider den här dagen."));
-          if (isLive && !closed && dateStr >= isoDate(new Date())) {
-            var waitBox = waitForm(dateStr);
-            slotsBox.appendChild(waitBox);
-            // turned off for this salon in AIOS
-            extras().then(function (e) { if (!e.waitlist) waitBox.remove(); });
-          }
           return;
         }
         [["Förmiddag", 0, 720], ["Eftermiddag", 720, 1020], ["Kväll", 1020, 1441]].forEach(function (part) {
@@ -2610,7 +2537,7 @@
           // The day already chosen stays when it is in this week; else the first day with a free time (or just
           // the first day that hasn't been, when the week is full).
           var inWeek = days.some(function (d) { return isoDate(d) === state.dayStr; });
-          if ((!inWeek || !(perDay[state.dayStr] || []).length) && !(inWeek && state.keepDay === state.dayStr)) {
+          if (!inWeek || !(perDay[state.dayStr] || []).length) {
             var firstOpen = days.filter(function (d) { return (perDay[isoDate(d)] || []).length; })[0];
             if (firstOpen) state.dayStr = isoDate(firstOpen);
             else if (!inWeek) state.dayStr = isoDate(days.filter(function (d) { return isoDate(d) >= todayStr; })[0] || days[0]);
@@ -2643,19 +2570,6 @@
           }
         });
       }
-      // A link with &dag= (Väntelistan's "Boka tiden") opens on that day's week with the day chosen, even when the
-      // time has been taken again since, so the form to wait for that same day is right there.
-      if (preferredDay && !state.weekPicked) {
-        var wantDay = new Date(preferredDay + "T00:00:00");
-        var weeksAhead = Math.floor(Math.round((wantDay - startOfWeek(0)) / 864e5) / 7);
-        if (weeksAhead >= 0 && isoDate(wantDay) === preferredDay) {
-          state.weekPicked = true;
-          state.weekOffset = weeksAhead;
-          state.dayStr = preferredDay;
-          state.keepDay = preferredDay;
-        }
-        preferredDay = null;
-      }
       // Open on the week with the first free time, not an empty current week.
       if (state.weekPicked) loadWeek();
       else {
@@ -2666,8 +2580,6 @@
       clearInterval(refreshTimer);
       // nobody else books in a demo: nothing to look for again
       if (isLive) refreshTimer = setInterval(function () {
-        // not while someone is typing their address into the waitlist form (the redraw would take it away)
-        if (slotsBox.contains(document.activeElement)) return;
         if (popup.classList.contains("is-open") && steps[stepIndex] === "time" && document.visibilityState === "visible" && daysRow.isConnected) loadWeek(true);
       }, 15000);
     }
@@ -2680,30 +2592,16 @@
      * without what the phone wrote into the file, such as where it was taken). A video, a document or a picture the
      * browser can't open is turned away here; the server checks it all again (config/bookingPhotos.ts).
      */
-    var PHOTO_MAX = 3, PHOTO_OUT_MAX = 1000000, optionsAsked = null;
-    /** What this business's popup may offer (GET /bookings/:id/booking-options), asked once per page; {} without an answer. */
-    function popupOptions() {
-      if (!optionsAsked) {
-        optionsAsked = !apiBase || !companyId || !window.fetch ? Promise.resolve({})
-          : apiFetch(apiBase + "/bookings/" + encodeURIComponent(companyId) + "/booking-options", {}, API_TIMEOUT_MS)
-            .then(function (r) { return r.ok ? r.json() : null; })
-            .then(function (o) { return o || {}; }, function () { return {}; });
-      }
-      return optionsAsked;
-    }
-    /** Photos only when the server says so; no answer = no. */
+    var PHOTO_MAX = 3, PHOTO_OUT_MAX = 1000000, photosAsked = null;
+    /** Whether this business takes photos (GET /bookings/:id/booking-options), asked once per page; no answer = no. */
     function photosAllowed() {
-      return popupOptions().then(function (o) { return o.photos === true; });
-    }
-    /**
-     * The salon's own choices from AIOS (config/bookingExtras.ts, 2026-12-25). Without an answer: everything but a
-     * series of visits, which is off until the salon turns it on.
-     */
-    function extras() {
-      return popupOptions().then(function (o) {
-        var e = o.extras || {};
-        return { waitlist: e.vantelista !== false, next: e.nasta !== false, tip: e.tipsa !== false, series: e.serie === true };
-      });
+      if (!photosAsked) {
+        photosAsked = !apiBase || !companyId || !window.fetch ? Promise.resolve(false)
+          : fetch(apiBase + "/bookings/" + encodeURIComponent(companyId) + "/booking-options")
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (o) { return !!(o && o.photos === true); }, function () { return false; });
+      }
+      return photosAsked;
     }
     function photoFromFile(file) {
       return new Promise(function (resolve, reject) {
@@ -2917,11 +2815,7 @@
         }, BOOKING_TIMEOUT_MS)
           .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, status: r.status, body: b }; }); })
           .then(function (res) {
-            if (res.ok) {
-              state.confirmationEmailSent = !!(res.body && res.body.confirmationEmailSent);
-              state.bookingId = (res.body && res.body.id) || null;
-              return next();
-            }
+            if (res.ok) { state.confirmationEmailSent = !!(res.body && res.body.confirmationEmailSent); return next(); }
             nextBtn.disabled = false;
             nextBtn.textContent = "Bekräfta bokning";
             if (res.status >= 500) { showErr(bookingUnconfirmedText()); return; }
@@ -2959,162 +2853,6 @@
         return "data:text/calendar;charset=utf-8," + encodeURIComponent(lines.join("\r\n"));
       } catch (e) { return ""; }
     }
-    /**
-     * Tipsa en vän (2026-12-25): the phone's own share sheet with a link that opens this salon's booking; on a computer
-     * without one the link is copied, and if even that is refused it is shown to copy by hand. Nothing is sent by us.
-     */
-    function tipButton() {
-      var wrap = mk("div", "bf-tip");
-      var b = mk("button", "bf-tip-btn", "Tipsa en vän");
-      b.type = "button";
-      var said = mk("p", "bf-tip-said");
-      said.setAttribute("role", "status");
-      var url = location.href.split("#")[0].split("?")[0] + "#boka";
-      var salon = ((document.querySelector('meta[property="og:site_name"]') || {}).content || document.title.split(/\s[|–-]\s/)[0] || "").trim();
-      function show() {
-        said.textContent = "";
-        var input = mk("input", "bf-tip-link");
-        input.type = "text"; input.readOnly = true; input.value = url;
-        input.setAttribute("aria-label", "Länk att skicka till en vän");
-        input.addEventListener("focus", function () { input.select(); });
-        said.appendChild(input);
-      }
-      function copy() {
-        if (!navigator.clipboard || !navigator.clipboard.writeText) return show();
-        navigator.clipboard.writeText(url).then(function () { said.textContent = "Länken är kopierad. Klistra in den i ett meddelande."; }, show);
-      }
-      b.addEventListener("click", function () {
-        var data = { title: salon, text: salon ? "Boka tid hos " + salon : "Boka tid", url: url };
-        // the share sheet is for phones and tablets; a computer's is slower to use than a copied link
-        var touch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
-        if (!touch || !navigator.share) return copy();
-        navigator.share(data).catch(function (err) { if (!err || err.name !== "AbortError") copy(); });
-      });
-      wrap.appendChild(b);
-      wrap.appendChild(said);
-      return wrap;
-    }
-
-    /**
-     * Bokningsserien (2026-12-25, backend config/bookingSeries.ts): the following visits in one go. The customer picks
-     * how often, sees which days have their usual time (or the nearest free one), unticks what doesn't suit and books
-     * them all. The booking just made is the key; the details already given are read from it on the server.
-     */
-    function seriesPanel(box, booked) {
-      var base = apiBase + "/bookings/" + encodeURIComponent(companyId) + "/series/" + encodeURIComponent(booked.id);
-      var asked = 0;
-      var noTimes = "Det gick inte att hämta tider just nu. Din tid är bokad, de nästa kan du boka som vanligt.";
-      box.innerHTML = "";
-      box.appendChild(mk("p", "bf-again-lead", "Hur ofta vill du komma?"));
-      var row = mk("div", "bf-again-row");
-      var out = mk("div", "bf-series");
-      out.setAttribute("aria-live", "polite");
-      [4, 6, 8].forEach(function (weeks) {
-        var b = mk("button", "bf-again-btn", "Var " + weeks + ":e vecka");
-        b.type = "button";
-        b.setAttribute("aria-pressed", "false");
-        b.addEventListener("click", function () {
-          Array.prototype.forEach.call(row.children, function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
-          look(weeks, "");
-        });
-        row.appendChild(b);
-      });
-      box.appendChild(row);
-      box.appendChild(out);
-      row.firstChild.focus({ preventScroll: true });
-
-      // on a phone the days would open below the edge: the panel moves to the top of the popup's own scroll area
-      function toTop() {
-        var s = box.parentElement;
-        while (s && s !== popup && !(s.scrollHeight > s.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(s).overflowY))) s = s.parentElement;
-        if (s && s !== popup) s.scrollTop += box.getBoundingClientRect().top - s.getBoundingClientRect().top;
-      }
-      function problem(text) {
-        out.innerHTML = "";
-        out.appendChild(mk("p", "bf-series-msg", text));
-      }
-      function look(weeks, notice) {
-        var mine = ++asked;
-        problem("Letar tider…");
-        apiFetch(base + "?weeks=" + weeks, {}, API_TIMEOUT_MS)
-          .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, status: r.status, body: b }; }); })
-          .then(function (res) {
-            if (mine !== asked || !box.isConnected) return;
-            if (!res.ok) return problem(res.status < 500 && res.body.error ? res.body.error : noTimes);
-            list(weeks, res.body.visits || [], notice);
-          })
-          .catch(function () { if (mine === asked && box.isConnected) problem(noTimes); });
-      }
-      function list(weeks, visits, notice) {
-        out.innerHTML = "";
-        if (notice) out.appendChild(mk("p", "bf-series-msg", notice));
-        if (!visits.length) return problem("Det går inte att boka så långt fram än.");
-        var ul = mk("ul", "bf-series-list"), boxes = [];
-        visits.forEach(function (v) {
-          var li = mk("li"), l = mk("label", v.time ? null : "is-off"), c = mk("input");
-          c.type = "checkbox";
-          c.checked = !!v.time;
-          c.disabled = !v.time;
-          l.appendChild(c);
-          var t = mk("span");
-          t.appendChild(mk("strong", null, v.time ? fmtSlot(v.date, v.time) : fmtSlot(v.date, "").replace(/ kl\. $/, "")));
-          if (!v.time) t.appendChild(mk("em", null, v.reason === "stängt" ? "Stängt" : "Fullt"));
-          else if (!v.same) t.appendChild(mk("em", null, "Närmaste lediga tid"));
-          l.appendChild(t);
-          li.appendChild(l);
-          ul.appendChild(li);
-          if (v.time) boxes.push({ c: c, v: v });
-        });
-        out.appendChild(ul);
-        if (!boxes.length) { out.appendChild(mk("p", "bf-series-msg", "Inga lediga tider då. Prova ett annat intervall.")); return; }
-        var go = mk("button", "bf-series-go");
-        go.type = "button";
-        var said = mk("p", "bf-series-msg");
-        said.setAttribute("role", "alert");
-        function chosen() { return boxes.filter(function (x) { return x.c.checked; }).map(function (x) { return { date: x.v.date, time: x.v.time }; }); }
-        function count() { var n = chosen().length; go.disabled = !n; go.textContent = n === 1 ? "Boka 1 besök till" : n ? "Boka " + n + " besök till" : "Välj minst ett besök"; }
-        boxes.forEach(function (x) { x.c.addEventListener("change", count); });
-        count();
-        go.addEventListener("click", function () {
-          said.textContent = "";
-          go.disabled = true;
-          go.textContent = "Bokar…";
-          Array.prototype.forEach.call(box.querySelectorAll(".bf-again-btn, .bf-series-list input"), function (x) { x.disabled = true; });
-          function open() {
-            Array.prototype.forEach.call(row.children, function (x) { x.disabled = false; });
-            boxes.forEach(function (x) { x.c.disabled = false; });
-            count();
-          }
-          apiFetch(base, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ visits: chosen() }) }, BOOKING_TIMEOUT_MS)
-            .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, status: r.status, body: b }; }); })
-            .then(function (res) {
-              if (!box.isConnected) return;
-              if (res.ok) return finished(res.body);
-              open();
-              if (res.status >= 500) { said.textContent = bookingUnconfirmedText(); return; }
-              if (res.body.taken) return look(weeks, res.body.error);
-              said.textContent = res.body.error || "Det gick inte att boka.";
-            })
-            .catch(function () { if (box.isConnected) { open(); said.textContent = bookingUnconfirmedText(); } });
-        });
-        out.appendChild(go);
-        out.appendChild(said);
-        toTop();
-      }
-      function finished(r) {
-        box.innerHTML = "";
-        var n = r.booked.length;
-        var lead = mk("p", "bf-again-lead", n === 1 ? "Ett besök till är bokat" : n + " besök till är bokade");
-        lead.setAttribute("role", "status");
-        box.appendChild(lead);
-        var ul = mk("ul", "bf-series-list is-done");
-        r.booked.forEach(function (v) { ul.appendChild(mk("li", null, fmtSlot(v.date, v.time))); });
-        box.appendChild(ul);
-        (r.taken || []).forEach(function (v) { box.appendChild(mk("p", "bf-series-msg", fmtSlot(v.date, v.time) + " hann bokas av någon annan.")); });
-        if (r.confirmationEmailSent && booked.email) box.appendChild(mk("p", "bf-done-fine", "Alla tider står i mejlet till " + booked.email + ". Där kan du avboka dem en och en."));
-      }
-    }
-
     function renderDoneStep() {
       if (!looksLive) {
         title.textContent = "Exempel";
@@ -3145,44 +2883,8 @@
         cal.setAttribute("download", "bokning.ics");
         done.appendChild(cal);
       }
-      // Boka nästa besök direkt (2026-12-24): the next visit booked while this one is fresh, the way a salon asks at the
-      // till. Same service and person, the same weekday N weeks on; the time step opens on that day (Väntelistan's
-      // &dag= logic), full or not. Nothing is booked until the visitor picks a time and confirms again.
-      var again = mk("div", "bf-again");
-      again.hidden = true;
-      var next = mk("div", "bf-again-one");
-      next.appendChild(mk("p", "bf-again-lead", "Vill du boka nästa besök redan nu?"));
-      var nextRow = mk("div", "bf-again-row");
-      [4, 6, 8].forEach(function (weeks) {
-        var b = mk("button", "bf-again-btn", "Om " + weeks + " veckor");
-        b.type = "button";
-        b.addEventListener("click", function () {
-          var d = new Date(state.slot.dateStr + "T12:00:00");
-          d.setDate(d.getDate() + weeks * 7);
-          var bookedName = state.service.name;
-          close();
-          openBooking(bookedName, who, isoDate(d));
-        });
-        nextRow.appendChild(b);
-      });
-      next.appendChild(nextRow);
-      again.appendChild(next);
-      done.appendChild(again);
       done.appendChild(mk("p", "bf-done-fine", "Vi ser fram emot ditt besök."));
       body.appendChild(done);
-      var booked = { id: state.bookingId, email: state.contact && state.contact.email };
-      extras().then(function (e) {
-        if (!done.isConnected) return;
-        next.hidden = !e.next;
-        if (e.series && booked.id) {
-          var many = mk("button", "bf-again-many", e.next ? "Eller boka flera besök på en gång" : "Boka flera besök på en gång");
-          many.type = "button";
-          many.addEventListener("click", function () { seriesPanel(again, booked); });
-          again.appendChild(many);
-        }
-        again.hidden = !e.next && !again.querySelector(".bf-again-many");
-        if (e.tip) done.appendChild(tipButton());
-      });
       setFooter("Stäng", true, close);
     }
 
@@ -3278,40 +2980,6 @@
         });
       });
     });
-
-    // A link to the site ending in #boka=<tjänst>&hos=<namn> opens the booking with that service and that person
-    // already picked (2026-12-24: the "Boka igen" button in Efter besöket's mails, backend config/afterVisit.ts).
-    // The service is matched on its name as the price list has it, a variant inside a group included; with no such
-    // service any more (renamed, removed) or a bare #boka the page goes to the price list instead, the person still
-    // picked. The hash is taken away once used, so a reload or a shared address doesn't open it again.
-    function openFromHash() {
-      var m = /^#boka(?:=([^&]*))?(?:&hos=([^&]*))?(?:&dag=(\d{4}-\d{2}-\d{2}))?$/.exec(location.hash || "");
-      if (!m) return;
-      var dec = function (v) { try { return decodeURIComponent((v || "").replace(/\+/g, " ")).trim(); } catch (e) { return ""; } };
-      if (window.history && history.replaceState) history.replaceState(history.state, "", location.pathname + location.search);
-      openBooking(dec(m[1]), dec(m[2]), m[3] || null);
-    }
-    /** The booking for a service by its price-list name, a person and a day already picked (each optional). */
-    function openBooking(serviceName, staffName, day) {
-      var norm = function (v) { return String(v || "").replace(/\s+/g, " ").trim().toLowerCase(); };
-      var want = norm(serviceName);
-      var who = staffName || "";
-      if (day) preferredDay = day;
-      if (who) preferredStaffName = who;
-      var btn = null;
-      if (want) {
-        Array.prototype.some.call(bookBtns, function (b) {
-          if (norm(b.getAttribute("data-service-name")) !== want) return false;
-          btn = b;
-          return !b._variants; // the exact service beats a group that happens to share its name
-        });
-      }
-      if (btn) { btn.click(); return; }
-      var target = bookBtns[0].closest("section") || bookBtns[0];
-      target.scrollIntoView({ behavior: "auto", block: "start" });
-    }
-    openFromHash();
-    window.addEventListener("hashchange", openFromHash);
   }
 
   var WEEKDAY_SHORT = ["Sön", "Mån", "Tis", "Ons", "Tors", "Fre", "Lör"];
