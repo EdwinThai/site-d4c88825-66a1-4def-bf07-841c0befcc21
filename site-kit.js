@@ -252,7 +252,8 @@
       if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitMenu);
       var lastW = root.clientWidth;
       if (window.ResizeObserver) {
-        new ResizeObserver(function () { if (root.clientWidth !== lastW) { lastW = root.clientWidth; fitMenu(); } }).observe(root);
+        // Measured in the next frame: changing the layout inside the observer's own call is reported as a script error in Safari.
+        new ResizeObserver(function () { if (root.clientWidth !== lastW) { lastW = root.clientWidth; requestAnimationFrame(fitMenu); } }).observe(root);
       } else {
         window.addEventListener("resize", fitMenu);
       }
