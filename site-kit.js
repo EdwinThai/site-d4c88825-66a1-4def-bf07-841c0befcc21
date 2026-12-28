@@ -80,6 +80,9 @@
    * wirePriceMenu() (which then counts real services, not group rows) and
    * wireBookingFlow() (which reads each row's variants off the button).
    */
+  /** A price as the customer reads it: written as only a number ("800", "från 420") it gets its kr (2026-12-27). The
+   *  same rule as priceLabelText on the server (config/siteDataSync.ts), or the live comparison would redraw the list. */
+  function priceText(label) { var t = String(label || "").replace(/\s+/g, " ").trim(); return /^(från |fr\. ?|ca\.? |cirka )?\d[\d\s.,]*([-–]\s?\d[\d\s.,]*)?$/i.test(t) ? t + " kr" : t; }
   function wireServiceGroups() {
     Array.prototype.forEach.call(document.querySelectorAll(".service-group"), function (group) {
       if (group.classList.contains("sg-built")) return;
@@ -97,8 +100,8 @@
         return {
           name: (btn && btn.getAttribute("data-service-name")) || (n ? n.textContent.trim() : "Tjänst"),
           durationMinutes: duration,
-          priceLabel: amount ? ((from ? "från " : "") + amount.textContent.trim()).trim() : "",
-          amountText: amount ? amount.textContent : "",
+          priceLabel: amount ? priceText((from ? "från " : "") + amount.textContent.trim()) : "",
+          amountText: amount ? priceText(amount.textContent) : "",
         };
       });
       if (!groupName) groupName = variants[0].name;
@@ -1193,6 +1196,8 @@
     var s = String(raw || "").replace(/[\s\-().\/]/g, "");
     if (/^\+46/.test(s)) s = "0" + s.slice(3).replace(/^0/, "");
     else if (/^0046/.test(s)) s = "0" + s.slice(4).replace(/^0/, "");
+    // a mobile number has ten digits: one missing is a typo, and then the salon can't reach the customer
+    if (/^07/.test(s)) return /^\d{10}$/.test(s);
     return /^0\d{7,9}$/.test(s) || /^\+\d{7,15}$/.test(s);
   }
 
@@ -1287,6 +1292,12 @@
   function bookingUnconfirmedText() {
     var number = salonPhone();
     return "Vi kunde inte bekräfta bokningen. Den kan ändå ha gått igenom, så titta efter ett bekräftelsemejl innan du försöker igen" + (number ? " eller ring salongen på " + number + "." : ".");
+  }
+  /** A random id for one booking, impossible to guess; none where the browser can't make one. */
+  function bookingRef() {
+    try {
+      return Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(20)), function (n) { return ("0" + n.toString(16)).slice(-2); }).join("");
+    } catch (e) { return undefined; }
   }
   // fetch that gives up after `ms`. An answer of any kind resolves; callers decide what a bad status means.
   function apiFetch(url, options, ms) {
@@ -1595,7 +1606,7 @@
               services.forEach(function (s) {
                 var opt = document.createElement("option");
                 opt.value = s.id;
-                opt.textContent = s.name + " (" + s.duration_minutes + " min, " + s.price_label + ")";
+                opt.textContent = s.name + " (" + s.duration_minutes + " min, " + priceText(s.price_label) + ")";
                 serviceSelect.appendChild(opt);
               });
               serviceSelect.style.display = services.length > 0 ? "" : "none";
@@ -2023,6 +2034,30 @@
     var staffList = null; // null = not loaded yet
     var refreshTimer = null;
     var dismissPicker = null; // set while the time step's week picker is open
+    var sending = null; // the booking (its state) that has been sent and not answered yet
+
+    // The browser's own way back (the phone's button or swipe) goes one step back in the booking, and closes it from the
+    // first step, instead of leaving the salon's page: one history entry per step. Not inside a frame (film, editor).
+    var histOn = window.top === window && !!(window.history && history.pushState);
+    var hist = 0; // entries of ours behind the step on screen
+    var histSkip = false; // the next popstate is our own
+    if (histOn && history.state && history.state.bf) history.replaceState(null, ""); // reloaded in the middle of a booking
+    function histPush() {
+      if (!histOn || histSkip) return;
+      try { history.pushState({ bf: hist + 1 }, ""); hist++; } catch (e) { histOn = false; }
+    }
+    function histGo(n) { histSkip = true; history.go(n); }
+    window.addEventListener("popstate", function (e) {
+      if (histSkip) { histSkip = false; return; }
+      var to = (e.state && e.state.bf) || 0, back = hist - to;
+      if (back < 0) { histGo(back); return; } // "forward" to a step that is no longer open
+      if (!back) return;
+      hist = to;
+      if (sending && sending === state) { histPush(); return; } // stays until the salon has answered
+      if (dismissPicker) { dismissPicker(); histPush(); return; }
+      if (!to || steps[stepIndex] === "done") { close(); return; }
+      while (back-- > 0) stepBack();
+    });
 
     function loadStaff() {
       if (staffList) return Promise.resolve(staffList);
@@ -2116,7 +2151,14 @@
       else renderDoneStep();
       try { title.focus({ preventScroll: true }); } catch (e) {}
     }
-    function next() { goTo(stepIndex + 1); }
+    function next() {
+      if (steps[stepIndex + 1] !== "done") histPush();
+      goTo(stepIndex + 1);
+    }
+    function stepBack() {
+      if (steps[stepIndex] === "details") state.slot = null;
+      goTo(stepIndex - 1);
+    }
 
     // ---- step: pick the exact treatment within a broad group ----
     function renderVariantStep() {
@@ -2289,6 +2331,12 @@
         who.appendChild(whoBtn("Vem som helst", "any", anyAvatar));
         list.forEach(function (p) { who.appendChild(whoBtn(p.name, p, mk("span", "bf-avatar", initials(p.name)))); });
         body.appendChild(who);
+        // the row is drawn anew from its left end: keep the person chosen in sight
+        var chosen = who.querySelector('[aria-pressed="true"]');
+        if (chosen) {
+          var cr = chosen.getBoundingClientRect(), wr = who.getBoundingClientRect();
+          who.scrollLeft += cr.left - wr.left - (wr.width - cr.width) / 2;
+        }
       }
 
       // ---- which week ----
@@ -2770,10 +2818,17 @@
         [first, mail, tel].forEach(function (i) { i.removeAttribute("aria-invalid"); });
         err.textContent = text || "";
         err.hidden = !text;
+        // Under the field it is about, else last in the form, and always in sight: on a small screen the end of the form
+        // is below the button, and the customer saw nothing happen.
+        var place = input ? input.closest(".bd-field") : form;
+        if (err.parentNode !== place) place.appendChild(err);
         if (input) { input.setAttribute("aria-invalid", "true"); input.focus(); }
+        if (text) err.scrollIntoView({ block: "nearest" });
       }
       setFooter(looksLive ? "Bekräfta bokning" : DEMO_CONFIRM_LABEL, true, function () {
         if (!/\p{L}{2,}/u.test(first.value)) return showErr("Fyll i ditt namn.", first);
+        // the server's own rule
+        if (first.value.trim().split(/\s+/).filter(function (part) { return /\p{L}/u.test(part); }).length < 2) return showErr("Fyll i både förnamn och efternamn.", first);
         if (!isValidPhone(phone.value())) return showErr("Fyll i ett giltigt telefonnummer, t.ex. 70 123 45 67.", tel);
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(mail.value.trim())) return showErr("Fyll i din e-post, så skickar vi en bekräftelse.", mail);
         showErr("");
@@ -2791,44 +2846,69 @@
         if (state.contact.msg) noteParts.push("Meddelande: " + state.contact.msg);
         nextBtn.disabled = true;
         nextBtn.textContent = "Bokar…";
+        // No way back to the times until the answer comes: a customer who left would never be told that the time is
+        // theirs. The cross still closes, and the popup opens again if the time was booked.
+        var mine = state;
+        sending = mine;
+        backBtn.style.visibility = "hidden";
+        // false = another treatment is open by now (the mail tells about this one)
+        var answered = function () {
+          if (sending === mine) sending = null;
+          if (state !== mine) return false;
+          backBtn.style.visibility = "visible";
+          return true;
+        };
         if (!isLive) {
           setTimeout(function () {
+            if (!answered()) return;
             markDemoBooked(state.slot.dateStr, state.slot.time, state.slot.staffId, state.service.durationMinutes);
             next();
           }, 500);
           return;
         }
+        var asked = {
+          bookingDate: state.slot.dateStr,
+          timeLabel: state.slot.time,
+          staffId: state.slot.staffId || undefined,
+          serviceLabel: state.service.name,
+          durationMinutes: state.service.durationMinutes,
+          customerName: state.contact.name,
+          customerPhone: phone.value(),
+          customerEmail: state.contact.email,
+          customerNote: noteParts.join("\n") || undefined,
+        };
+        // The same booking sent again after a lost answer carries the same id, and the server gives back the one it made
+        // instead of saying that somebody else took the time.
+        var same = JSON.stringify(asked);
+        if (!state.sent || state.sent.what !== same) state.sent = { what: same, ref: bookingRef() };
+        asked.clientRef = state.sent.ref;
+        if (state.photos.length) asked.photos = state.photos.map(function (p) { return p.b64; });
         apiFetch(apiBase + "/bookings/" + companyId, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            bookingDate: state.slot.dateStr,
-            timeLabel: state.slot.time,
-            staffId: state.slot.staffId || undefined,
-            serviceLabel: state.service.name,
-            durationMinutes: state.service.durationMinutes,
-            customerName: state.contact.name,
-            customerPhone: phone.value(),
-            customerEmail: state.contact.email,
-            customerNote: noteParts.join("\n") || undefined,
-            photos: state.photos.length ? state.photos.map(function (p) { return p.b64; }) : undefined,
-          }),
+          body: JSON.stringify(asked),
         }, BOOKING_TIMEOUT_MS)
           .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, status: r.status, body: b }; }); })
           .then(function (res) {
-            if (res.ok) { state.confirmationEmailSent = !!(res.body && res.body.confirmationEmailSent); return next(); }
+            if (!answered()) return;
+            if (res.ok) {
+              state.confirmationEmailSent = !!(res.body && res.body.confirmationEmailSent);
+              if (!popup.classList.contains("is-open")) show();
+              return next();
+            }
+            if (!popup.classList.contains("is-open")) return;
             nextBtn.disabled = false;
             nextBtn.textContent = "Bekräfta bokning";
             if (res.status >= 500) { showErr(bookingUnconfirmedText()); return; }
             if (res.status === 409) {
-              state.slot = null;
               state.notice = "Tiden hann bokas av någon annan. Välj en ny tid.";
-              goTo(steps.indexOf("time"));
+              backBtn.click();
               return;
             }
             showErr(res.body.error || "Kunde inte boka den tiden.");
           })
           .catch(function () {
+            if (!answered()) return;
             nextBtn.disabled = false;
             nextBtn.textContent = "Bekräfta bokning";
             showErr(bookingUnconfirmedText());
@@ -2845,8 +2925,8 @@
         var start = new Date(dateStr + "T" + time + ":00"), end = new Date(start.getTime() + (minutes || 30) * 60000);
         var stamp = function (d) { return d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + "T" + pad2(d.getHours()) + pad2(d.getMinutes()) + "00"; };
         var esc = function (t) { return String(t || "").replace(/\\/g, "\\\\").replace(/[,;]/g, "\\$&").replace(/\s+/g, " ").trim(); };
-        var siteName = (document.querySelector('meta[property="og:site_name"]') || {}).content || document.title.split(/\s[|–-]\s/)[0] || "";
-        var lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Skyltfonstret//Bokning//SV", "BEGIN:VEVENT",
+        var siteName = (document.querySelector('meta[property="og:site_name"]') || {}).content || document.title.split(/\s[|–—-]\s/)[0] || "";
+        var lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Digishift//Bokning//SV", "BEGIN:VEVENT",
           "UID:" + stamp(start) + "-" + Math.random().toString(36).slice(2) + "@bokning",
           "DTSTAMP:" + stamp(new Date()), "DTSTART:" + stamp(start), "DTEND:" + stamp(end),
           "SUMMARY:" + esc(serviceName + (siteName ? " hos " + siteName : "")),
@@ -2903,7 +2983,7 @@
       state = null;
       steps = ["done"];
       stepIndex = 0;
-      popup.classList.add("is-open");
+      show();
       backBtn.style.visibility = "hidden";
       progressFill.style.width = "100%";
       summary.hidden = true;
@@ -2933,7 +3013,7 @@
       var profile = useHairStep ? profileFor(first.name) : { questions: [] };
       state = { group: group, service: group ? { name: group.name, durationMinutes: null, priceLabel: group.priceLabel || "" } : service, variantPicked: !group, profile: profile, answers: {}, staff: null, slot: null, dayStr: null, notice: "", weekOffset: 0, weekPicked: false, contact: state && state.contact ? state.contact : null, photos: [] };
       steps = stepsFor(profile, !!group);
-      popup.classList.add("is-open");
+      show();
       var opened = state;
       loadStaff().then(function (list) {
         // Pre-pick the person whose "Boka <namn>" link brought the visitor here.
@@ -2944,15 +3024,24 @@
       });
       goTo(0);
     }
+    function show() {
+      popup.classList.add("is-open");
+      if (!hist) histPush();
+      // A finger in the popup never moves the page behind it. Not where the scroll bar takes room (a computer): the page
+      // would jump sideways.
+      if (window.innerWidth === document.documentElement.clientWidth) document.documentElement.style.overflow = "hidden";
+    }
     function close() {
       popup.classList.remove("is-open");
+      document.documentElement.style.overflow = "";
       clearInterval(refreshTimer);
+      if (hist) { histGo(-hist); hist = 0; }
     }
-    backBtn.addEventListener("click", function () {
-      var step = steps[stepIndex];
-      if (step === "details") state.slot = null;
-      goTo(stepIndex - 1);
-    });
+    backBtn.addEventListener("click", function () { if (hist > 1) history.back(); else stepBack(); });
+    // The second click of a double click lands on what the first one brought up (a time, "Stäng"): it chooses nothing.
+    modal.addEventListener("click", function (e) {
+      if (e.detail > 1 && e.target.closest(".bf-tile, .bf-slot, .bf-next")) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
     closeBtn.addEventListener("click", close);
     closeOnOutsideClick(popup, close);
     // Escape and clicks elsewhere in the popup close an open week picker
@@ -2971,13 +3060,13 @@
         var item = btn.closest(".price-item");
         var priceEl = item ? item.querySelector(".price-item-amount") : null;
         if (btn._variants) {
-          open({ name: btn.getAttribute("data-service-name") || "Behandling", variants: btn._variants, priceLabel: priceEl ? "från " + priceEl.textContent.trim() : "" });
+          open({ name: btn.getAttribute("data-service-name") || "Behandling", variants: btn._variants, priceLabel: priceEl ? priceText("från " + priceEl.textContent.trim()) : "" });
           return;
         }
         open({
           name: btn.getAttribute("data-service-name") || "Tjänst",
           durationMinutes: parseInt(btn.getAttribute("data-duration-minutes"), 10) || 30,
-          priceLabel: priceEl ? (item.querySelector(".price-item-from") ? "från " : "") + priceEl.textContent.trim() : "",
+          priceLabel: priceEl ? priceText((item.querySelector(".price-item-from") ? "från " : "") + priceEl.textContent.trim()) : "",
         });
       });
     });
@@ -3312,7 +3401,7 @@
     return String(name || "").normalize("NFC").toLowerCase().replace(/[‐-―]/g, "-").replace(/\s+/g, " ").replace(/^[\s.,:;·-]+|[\s.,:;·-]+$/g, "").trim();
   }
   function priceParts(label) {
-    var t = String(label || "").replace(/\s+/g, " ").trim();
+    var t = priceText(label);
     var m = /^från\s+(.*)$/i.exec(t);
     var amount = (m ? m[1] : t).trim();
     return { from: !!m && !!amount, amount: amount || "Pris på förfrågan" };
