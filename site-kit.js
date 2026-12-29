@@ -2487,7 +2487,10 @@
             var b = mk("button", "slot-btn bf-slot", time);
             b.type = "button";
             b.addEventListener("click", function () {
-              state.slot = { dateStr: dateStr, time: time, staffId: week.whoHas[dateStr + "|" + time][0] };
+              // Several free and nobody chosen: the server gives the booking to the one with the least booked, so no
+              // name is said until it has answered. A demo asks no server and takes the first one.
+              var who = week.whoHas[dateStr + "|" + time];
+              state.slot = { dateStr: dateStr, time: time, staffId: isLive && who.length > 1 ? null : who[0] };
               state.notice = "";
               next();
             });
@@ -2753,7 +2756,7 @@
       title.textContent = "Dina uppgifter";
       // 2026-11-14: one name field instead of two, the phone's own autofill on every field, the message behind a
       // link, and the summary only here (the line under the heading is hidden on this step, see goTo).
-      var staffLabel = state.slot && state.slot.staffId ? staffName(state.slot.staffId) : "";
+      var staffLabel = state.slot.staffId ? staffName(state.slot.staffId) : "Vem som helst";
       var card = mk("dl", "bf-recap");
       [
         ["Tjänst", state.service.name + " · " + state.service.durationMinutes + " min" + (state.service.priceLabel ? " · " + state.service.priceLabel : "")],
@@ -2893,6 +2896,7 @@
             if (!answered()) return;
             if (res.ok) {
               state.confirmationEmailSent = !!(res.body && res.body.confirmationEmailSent);
+              if (res.body && res.body.staff_id) state.slot.staffId = res.body.staff_id;
               if (!popup.classList.contains("is-open")) show();
               return next();
             }
